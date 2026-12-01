@@ -1,0 +1,7 @@
+# Core vision plus the optional detector and training runtime.
+-r ../../requirements.txt
+
+opencv-python>=4.10,<5
+torch
+torchvision
+ultralytics>=8.4,<9

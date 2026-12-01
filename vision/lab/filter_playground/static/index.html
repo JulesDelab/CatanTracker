@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Experiment with Gaussian, median, and bilateral filters and color masks on local Catan board images.">
+  <title>Filter Playground · Catan Vision Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div>
+        <div class="lab-name"><span class="lab-mark" aria-hidden="true"></span>Catan Vision Lab</div>
+        <h1>Filter Playground</h1>
+        <p>Compare filtered photos and masks side by side.</p>
+      </div>
+      <div class="runtime" id="runtime"><span aria-hidden="true"></span>OpenCV on localhost</div>
+    </header>
+
+    <section class="source-bar" aria-label="Image inputs">
+      <div class="image-input">
+        <label class="field">
+          <span>Reference image</span>
+          <select id="reference" disabled></select>
+        </label>
+        <label class="upload button">
+          Upload
+          <input type="file" id="reference-file" accept="image/png,image/jpeg" aria-label="Upload reference image">
+        </label>
+      </div>
+      <div class="image-input">
+        <label class="field">
+          <span>Source image</span>
+          <select id="source" disabled></select>
+        </label>
+        <label class="upload button">
+          Upload
+          <input type="file" id="source-file" accept="image/png,image/jpeg" aria-label="Upload source image">
+        </label>
+      </div>
+      <label class="field view">
+        <span>View</span>
+        <select id="view">
+          <option value="board">Board crop</option>
+          <option value="full">Full image</option>
+        </select>
+      </label>
+      <button type="button" id="reset" class="subtle">Reset settings</button>
+    </section>
+
+    <div class="workspace">
+      <aside class="controls" aria-label="Filter controls">
+        <section class="tool">
+          <h2>Filter</h2>
+          <fieldset class="segments filter-options" aria-label="Image filter">
+            <label><input type="radio" name="filter" value="none"><span>No filter</span></label>
+            <label><input type="radio" name="filter" id="filter-gaussian" value="gaussian" checked><span>Gaussian</span></label>
+            <label><input type="radio" name="filter" value="median"><span>Median</span></label>
+            <label><input type="radio" name="filter" value="bilateral"><span>Bilateral</span></label>
+          </fieldset>
+          <div class="filter-controls" id="gaussian-controls">
+            <label class="slider">
+              <span>Kernel size <output id="gaussianKernel-value" for="gaussianKernel">11 × 11</output></span>
+              <input type="range" id="gaussianKernel" min="1" max="51" step="2" value="11" aria-label="Gaussian kernel size">
+            </label>
+            <label class="slider">
+              <span>Sigma <output id="sigma-value" for="sigma">1.5 px</output></span>
+              <input type="range" id="sigma" min="0" max="8" step="0.1" value="1.5" aria-label="Gaussian sigma">
+            </label>
+          </div>
+          <label class="slider" id="median-controls" hidden>
+            <span>Kernel size <output id="medianKernel-value" for="medianKernel">5 × 5</output></span>
+            <input type="range" id="medianKernel" min="1" max="21" step="2" value="5" aria-label="Median kernel size">
+          </label>
+          <div class="filter-controls" id="bilateral-controls" hidden>
+            <label class="slider">
+              <span>Diameter <output id="bilateralDiameter-value" for="bilateralDiameter">7 px</output></span>
+              <input type="range" id="bilateralDiameter" min="1" max="21" step="2" value="7" aria-label="Bilateral diameter">
+            </label>
+            <label class="slider">
+              <span>Color sigma <output id="bilateralColor-value" for="bilateralColor">25</output></span>
+              <input type="range" id="bilateralColor" min="1" max="100" step="1" value="25" aria-label="Bilateral color sigma">
+            </label>
+            <label class="slider">
+              <span>Space sigma <output id="bilateralSpace-value" for="bilateralSpace">5 px</output></span>
+              <input type="range" id="bilateralSpace" min="1" max="20" step="1" value="5" aria-label="Bilateral space sigma">
+            </label>
+          </div>
+        </section>
+
+        <section class="tool">
+          <h2>Mask</h2>
+          <fieldset class="segments" aria-label="Mask mode">
+            <label><input type="radio" name="mode" value="color"><span>Color</span></label>
+            <label><input type="radio" name="mode" value="change"><span>Change</span></label>
+            <label><input type="radio" name="mode" value="both" checked><span>Both</span></label>
+          </fieldset>
+          <div class="color-controls" id="color-controls">
+            <label class="color-pick">
+              <input type="color" id="color" value="#839193" aria-label="Mask color">
+              <span class="color-details">
+                <span>Mask color</span>
+                <output id="hex-value" for="color">#839193</output>
+              </span>
+            </label>
+            <div class="pixel-info" id="pixel-info">Click a photo to sample a pixel.</div>
+            <label class="slider">
+              <span>Color tolerance <output id="tolerance-value" for="tolerance">19</output></span>
+              <input type="range" id="tolerance" min="0" max="100" step="1" value="19" aria-label="Color tolerance">
+            </label>
+          </div>
+          <label class="slider" id="change-controls">
+            <span>Change threshold <output id="change-value" for="change">28</output></span>
+            <input type="range" id="change" min="1" max="255" step="1" value="28" aria-label="Change threshold">
+          </label>
+          <label class="check"><input type="checkbox" id="clean">Remove isolated pixels</label>
+        </section>
+
+      </aside>
+
+      <section class="viewer" aria-label="Image previews">
+        <div class="viewport-status">
+          <div id="notice" role="status" aria-live="polite">Loading preview…</div>
+          <div id="dimensions"></div>
+        </div>
+        <div class="previews">
+          <figure class="preview">
+            <figcaption><h2>Reference</h2></figcaption>
+            <div class="image-area">
+              <img id="reference-photo" class="sampleable" alt="Original reference image" hidden>
+              <p class="photo-status" id="reference-status" role="status" hidden></p>
+            </div>
+          </figure>
+          <figure class="preview">
+            <figcaption><h2>Source</h2></figcaption>
+            <div class="image-area">
+              <img id="source-photo" class="sampleable" alt="Original source image" hidden>
+              <p class="photo-status" id="source-status" role="status" hidden></p>
+            </div>
+          </figure>
+          <figure class="preview">
+            <figcaption>
+              <h2>Filtered</h2>
+              <div class="preview-actions">
+                <span id="filtered-method">Gaussian</span>
+                <a id="save-filtered" download="catan-gaussian.png" hidden>Save PNG</a>
+              </div>
+            </figcaption>
+            <div class="image-area"><img id="filtered" class="sampleable" alt="Gaussian-filtered source image" hidden></div>
+          </figure>
+          <figure class="preview">
+            <figcaption><h2>Masked</h2><a id="save-mask" download="catan-mask.png" hidden>Save PNG</a></figcaption>
+            <div class="image-area mono"><img id="mask" alt="Binary mask showing matched pixels in white" hidden></div>
+          </figure>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

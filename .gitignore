@@ -1,0 +1,36 @@
+# Independent checkout
+/catanatron/
+
+# Local dependencies and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+node_modules/
+/frontend/dist/
+
+# Local configuration and OS metadata
+.env
+.env.*
+!.env.example
+!.env.*.example
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Raw footage and model weights
+recordings/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.m4v
+*.pt
+*.pth

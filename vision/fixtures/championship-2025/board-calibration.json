@@ -1,0 +1,19 @@
+{
+  "board_id": "catan-world-2025-final",
+  "reference_image": "full-00h50m35s.jpg",
+  "reference_bounds": [438, 129, 812, 479],
+  "reference_centers": [
+    [556, 196], [619, 193], [687, 191],
+    [523, 249], [586, 247], [648, 246], [712, 246],
+    [492, 307], [559, 306], [619, 305], [683, 302], [752, 301],
+    [525, 361], [591, 360], [653, 361], [724, 358],
+    [560, 417], [618, 419], [685, 415]
+  ],
+  "tiles": [
+    ["fields", 8], ["fields", null], ["forest", 6],
+    ["fields", 10], ["forest", 4], ["desert", null], ["hills", null],
+    ["mountains", 9], ["mountains", 5], ["forest", 11], ["forest", 9], ["pasture", 5],
+    ["mountains", 12], ["hills", 6], ["hills", null], ["fields", 10],
+    ["pasture", 11], ["pasture", 4], ["pasture", 8]
+  ]
+}
