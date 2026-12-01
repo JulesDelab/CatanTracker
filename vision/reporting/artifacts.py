@@ -17,7 +17,7 @@ REPORT_VERSION = 1
 def pipeline_version():
     files = list(ROOT.glob("*.py"))
     files.extend((ROOT / "board").rglob("*.py"))
-    for package in ("frame", "reporting", "lab"):
+    for package in ("frame", "reporting", "pipelines", "training"):
         files.extend(path for path in (ROOT / package).glob("*.py") if not path.name.startswith("test_"))
     digest = sha256()
     for path in sorted(files):

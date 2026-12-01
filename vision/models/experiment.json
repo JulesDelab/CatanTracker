@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "models": ["models/yolo26n.pt", "models/yolo11n.pt", "models/yolov8n.pt"],
+  "models": ["yolo26n/weights/yolo26n.pt", "yolo11n/weights/yolo11n.pt", "yolov8n/weights/yolov8n.pt"],
   "image_sizes": [320, 480, 640],
   "devices": ["cpu", "0"],
   "batch": 1,

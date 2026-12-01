@@ -6,11 +6,8 @@ from pathlib import Path
 
 from ..board.pieces.buildings import template_inputs
 from ..board.pieces.palette import PLAYER_COUNTS, load_palette, save_palette
-from ..board.snapshot import read_board
 from ..reporting.artifacts import REPORT_VERSION, input_hashes, pipeline_version, write_json
 from ..reporting.overlay import write_overlay
-from .locator import locate_board, locate_regions, locate_tray
-from .zones import check_zones, detect
 
 
 def main():
@@ -46,6 +43,7 @@ def main():
     parser.add_argument("--size", default=640, type=int)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--confidence", default=.25, type=float)
+    parser.add_argument("--provenance", type=Path, help="Also write the saved pipeline definition and run metadata.")
     args = parser.parse_args()
     read_pieces = args.read_pieces or not (args.board or args.locate_board or args.read_hexes or args.calibration)
     read_layout = args.read_hexes or (read_pieces and args.calibration is None)
@@ -79,6 +77,10 @@ def main():
             input_paths.extend(template_inputs(args.building_templates))
         inputs = {path.resolve() for path in input_paths}
         outputs = {args.output.resolve(), args.output.with_suffix(".html").resolve()}
+        if args.provenance is not None:
+            if args.provenance.suffix.lower() != ".json" or args.provenance.resolve() in outputs:
+                raise ValueError("Use a separate .json path for pipeline provenance")
+            outputs.add(args.provenance.resolve())
         palette = None
         if args.player_colors is not None:
             if args.player_colors.resolve() in inputs | outputs:
@@ -91,74 +93,30 @@ def main():
         if outputs & inputs:
             raise ValueError("Use a separate output path for the snapshot report")
         image_bytes = image.read_bytes()
-        board, tray = args.board, args.tray
-        report = {"status": "preview_only", "image": str(image), "frame_size": None,
-                  "report_version": REPORT_VERSION, "pipeline_version": pipeline_version(),
-                  "inputs": input_hashes(input_paths)}
-        auto_board = args.locate_board or (board is None and (read_layout or args.calibration is not None))
-        if auto_board and args.locate_tray:
-            report["frame_size"], located = locate_regions(image_bytes)
-            board, tray = located["board"], located["tray"]
-        elif auto_board:
-            report["frame_size"], board = locate_board(image_bytes)
-        elif args.locate_tray:
-            report["frame_size"], tray = locate_tray(image_bytes, board_bounds=board)
-        if args.locate_board:
-            report["status"] = "board_located" if board is not None else "board_not_found"
-            report["board_location_method"] = "color_and_shape"
-        if args.locate_tray:
-            report["tray_location_method"] = "color_and_shape"
-            report["tray_location_status"] = "located" if tray is not None else "not_found"
-        if read_layout:
-            from ..board.layout.terrain import read_hex_layout
+        from ..pipelines.runner import run_frame
 
-            if board is None and (args.locate_board or tray is not None):
-                report["board_layout"] = {"status": "board_not_found", "tiles": []}
-            else:
-                report["board_layout"] = read_hex_layout(image_bytes, board)
-                board = report["board_layout"]["frame_xyxy"]
-                if report["status"] == "preview_only":
-                    report["status"] = ("hex_layout_read" if report["board_layout"]["status"] == "aligned"
-                                        else "hex_alignment_failed")
-        zones = {name: box for name, box in (("board", board), ("tray", tray)) if box is not None}
-        check_zones(zones, report["frame_size"])
-        report["zones"] = {name: {"frame_xyxy": box, "detections": None} for name, box in zones.items()}
-        if args.weights and zones:
-            detect(args, image_bytes, zones, report)
-        board_zone = report["zones"].get("board", {})
-        building_detections = board_zone.get("detections") or ()
-        if args.calibration is not None:
-            if board is None:
-                report["board_snapshot"] = {"status": "board_not_found"}
-            else:
-                try:
-                    history = []
-                    for path in args.history_frame:
-                        previous = path.read_bytes()
-                        previous_bounds = locate_board(previous)[1] if auto_board else board
-                        if previous_bounds is not None:
-                            history.append((previous, previous_bounds))
-                    report["board_snapshot"] = read_board(
-                        image_bytes, board, args.calibration, args.review, history,
-                        building_detections=building_detections,
-                        building_templates=args.building_templates, player_palette=palette,
-                        opening_players=args.learn_player_colors if palette is None else None,
-                        legacy_piece_colors=args.legacy_piece_colors,
-                    )
-                    learned = report["board_snapshot"].get("player_palette")
-                    if args.learn_player_colors is not None and palette is None and learned is not None:
-                        save_palette(args.player_colors, learned)
-                except (KeyError, TypeError) as exc:
-                    raise ValueError(f"Invalid board calibration or review: {exc}") from exc
-        elif read_pieces:
-            report["board_snapshot"] = read_board(
-                image_bytes, board, layout=report["board_layout"], building_detections=building_detections,
-                building_templates=args.building_templates, legacy_piece_colors=args.legacy_piece_colors,
-            )
+        definition = "calibrated-snapshot" if args.calibration else "automatic-snapshot"
+        options = {name: getattr(args, name) for name in (
+            "board", "tray", "locate_board", "locate_tray", "read_pieces", "read_hexes",
+            "calibration", "legacy_piece_colors", "building_templates", "review", "weights",
+            "size", "device", "confidence", "learn_player_colors",
+        )}
+        run = run_frame(f"{definition}@1", image_bytes, context=palette, options=options, diagnostics=False,
+                        history_paths=args.history_frame)
+        report = run.result
+        report = {"status": report.pop("status"), "image": str(image), "frame_size": report.pop("frame_size"),
+                  "report_version": REPORT_VERSION, "pipeline_version": pipeline_version(),
+                  "inputs": input_hashes(input_paths), **report}
+        if palette is None and args.learn_player_colors is not None and run.context is not None:
+            save_palette(args.player_colors, run.context)
+        board = report["zones"].get("board", {}).get("frame_xyxy")
+        tray = report["zones"].get("tray", {}).get("frame_xyxy")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         overlay = args.output.with_suffix(".html")
         write_overlay(overlay, image, image_bytes, report)
         write_json(args.output, report)
+        if args.provenance is not None:
+            write_json(args.provenance, run.provenance)
         print(report["status"])
         if args.locate_board and board is not None:
             print(f"Board bounds {board}")

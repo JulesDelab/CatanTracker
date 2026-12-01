@@ -33,8 +33,8 @@ def detect_crop(frame, box, model, class_ids, **options):
 
 def detect(args, image_bytes, zones, report):
     # Reuse the lab's local-only model loader, including its download guards.
-    from ..lab.lab import CLASSES, sha256
-    from ..lab.vision_runtime import load_model
+    from ..dataset.catalog import CLASSES, sha256
+    from ..training.runtime import load_model
 
     weights = args.weights.resolve(strict=True)
     model, _, ultralytics = load_model(weights, args.device, 4)

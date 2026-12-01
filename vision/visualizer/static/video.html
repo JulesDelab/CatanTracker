@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Processing · Catan Vision</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-page="video">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Image Processing</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Algorithms</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header"><div><h1>Video Processing</h1><p>Open a recording from frame zero, then mark phases and inspect selected frames.</p></div></div>
+        <form id="recording-form" class="fields">
+          <label class="wide-field">Local recording path <input id="recording-path" placeholder="C:\Recordings\game.mp4" required></label>
+          <label>Source offset (seconds) <input id="offset" type="number" min="0" step="any" value="0" required></label>
+          <button type="submit" class="primary">Open recording</button>
+        </form>
+        <p class="muted">Die-face reading, throw episodes and timed moves are unavailable.</p>
+      </section>
+      <section class="panel work-panel" id="video-controls" hidden>
+        <div class="fields">
+          <button id="previous" type="button" aria-label="Previous frame">‹</button>
+          <label>Frame index <input id="frame-index" type="number" min="0" step="1" value="0"></label>
+          <button id="next" type="button" aria-label="Next frame">›</button>
+          <label class="wide-field">Seek <input id="seek" type="range" min="0" step="1" value="0"></label>
+        </div>
+        <p id="frame-time" class="muted" aria-live="polite"></p>
+        <div class="fields">
+          <button id="mark-setup" type="button">Mark Setup</button>
+          <button id="mark-start" type="button">Mark Start</button>
+          <span id="markers" class="muted">No phase markers</span>
+          <a id="dataset-link" class="button-link" href="/dataset">Copy frame to Dataset</a>
+        </div>
+        <div class="fields">
+          <label>Saved pipeline <select id="pipeline"></select></label>
+          <label id="calibration-field" hidden>Calibration <select id="calibration"></select></label>
+          <label id="weights-field" hidden>Local checkpoint <select id="weights"><option value="">Off</option></select></label>
+          <button id="run-frame" class="primary" type="button">Run frame</button>
+        </div>
+        <form id="range-form" class="fields">
+          <label>Range start <input id="range-start" type="number" value="0" min="0" required></label>
+          <label>Range end <input id="range-end" type="number" value="0" min="0" required></label>
+          <label>Step <input id="range-step" type="number" value="1" min="1" required></label>
+          <button type="submit">Run range</button>
+        </form>
+      </section>
+      <section class="panel work-panel">
+        <div class="fields">
+          <label>Video result <select id="run-list"></select></label>
+          <a id="algorithm-link" class="button-link" href="/algorithms" hidden>Open in Algorithms</a>
+        </div>
+      </section>
+      <div id="viewer" class="results"></div>
+    </div>
+  </main>
+</body>
+</html>

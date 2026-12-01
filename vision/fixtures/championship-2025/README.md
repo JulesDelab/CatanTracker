@@ -48,7 +48,7 @@ Run `vision/refresh_championship.py` with the bundled Python to refresh the mana
 
 ## Run the detector on a full screenshot
 
-Individual object boxes require Ultralytics, PyTorch, OpenCV, and a local `.pt` checkpoint trained on the lab's Catan classes. `--board 0 0 1265 712` gives that model the whole image. Running this manual-region command without `--weights` produces `preview_only`. [Catan class definitions](../../lab/ANNOTATION.md)
+Individual object boxes require Ultralytics, PyTorch, OpenCV, and a local `.pt` checkpoint trained on the lab's Catan classes. `--board 0 0 1265 712` gives that model the whole image. Running this manual-region command without `--weights` produces `preview_only`. [Catan class definitions](../../dataset/ANNOTATION.md)
 
 ```powershell
 $weights = 'C:/path/to/catan-best.pt'

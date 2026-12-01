@@ -1,47 +1,35 @@
-# Catan Tracker Vision Pipeline Inspector
+# Catan Vision visualizer
 
-Run from the project root with a local Python that has Pillow and NumPy. The bundled workspace Python includes both.
-
-```powershell
-$visionPython = "$env:USERPROFILE/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"
-& $visionPython -B -m vision.visualizer
-```
-
-Open the [local inspector](http://127.0.0.1:8765) and use a PNG or JPEG up to 20 MiB and 16 megapixels. **Inspect a photo** locates the board and reads terrain, the robber, and blue, red, and orange piece candidates. Use a full frame or a crop showing the entire board. Images are processed on your computer. Use `--port` to run another inspector on a separate port.
-
-1. **Find board** shows the full image with the detected board bounds, plus the crop and locator mask.
-2. **Read hex layout** shows the projected grid and terrain as a board map or photo overlay. **Tile match** is the number of agreeing color samples out of six. Each sample comes from a wedge of artwork between the center token and the edges. Four wedges must support the same terrain label. Outline agreement measures how well the whole grid fits the board.
-3. **Read pieces** shows the robber tile, the palette status, and any road and building candidates with their player-color masks. Single-photo pieces are tentative. An orange stripe needs a nearby orange piece as supporting evidence because the printed artwork can look similar. Game setup can learn colors including white. Unknown building types and unlisted locations stay unknown.
-
-In **Read hex layout** and **Read pieces**, switch the input preview between **Full image** and **Board crop**.
-
-The rebuilt **Map** marks terrain with 🌾 for fields, 🌲 for forest, 🐑 for pasture, 🧱 for hills, 🏔️ for mountains, and 🏜️ for desert. Use **Tile values** to show or hide number tokens. Unknown numbers appear as question marks.
-
-To read numbers from standalone and setup photos, launch with `--number-templates PATH_TO_TEMPLATES_JSON`. Build the file from labeled development photos of the same token print using [pregame number setup](../SNAPSHOT.md#pregame-number-setup). **Number match** shows a digit-shape and pip score and its lead over the second choice. A weak or close result keeps the value unknown and shows its tentative reading. These scores and the tile vote counts are heuristic evidence. The separate pregame resolver can use multiple clear frames and the base-game token inventory to lock a calibration.
-
-## Inspect a game's player colors
-
-1. Choose **3** or **4** under **Players** and select **Start game**.
-2. Select **Upload setup photo** and provide a clear overhead view of the full board. Keep the tiles and number tokens in place and the robber and player pieces off the board. Open **Setup reference photo** to view the accepted photo.
-3. Select **Upload opening photo** after every player has placed two settlements and two roads. Use a separate overhead image of the same board. The inspector can align a changed crop or zoom when enough of the original tile artwork is visible. It locks the colors once it can verify all the pairs and explains what to retry if it cannot.
-4. Use **Upload gameplay photo** whenever you want to inspect the board. **Read pieces** shows the road and building candidates, robber location, and learned masks. Uploads are optional and reuse the same colors.
-
-The game inspector smooths both aligned photos before measuring changes. It uses a 25 × 25 Gaussian kernel with sigma 3.5 px at a 160 px hex width and scales both settings with the board. Player colors are sampled from the original pixels. The robber reader looks for a compact gray change inside a tile and reports **Unknown** when the evidence is ambiguous.
-
-The inspector also measures each player's two opening settlements. In gameplay it trims narrow road pixels, measures the building's rotated bounding box relative to a hex, and compares the size with those opening settlements. A clearly longer footprint supports a city. Ambiguous sizes stay unknown.
-
-The running local server keeps one game in memory across browser refreshes. **Start new game** clears the previous reference and palette, and stopping the server ends the active browser game. Readable setup values and their match evidence carry over to aligned views of that game.
-
-If you already have a [locked calibration with number tokens](../SNAPSHOT.md#pregame-number-setup), the standalone photo inspector also supports loading its saved palette at launch.
+Start the server from the project root with a local Python that already has Pillow, NumPy and OpenCV. This checkout has a working interpreter in the original environment directory.
 
 ```powershell
-& $visionPython -B -m vision.visualizer --calibration vision/runs/setup/calibration.json --player-colors vision/runs/setup/players.json
+& .\vision\lab\.venv\Scripts\python.exe -B -m vision.visualizer
 ```
 
-The optional **Local board detector** becomes available when the launching interpreter has the local vision runtime and a trusted `.pt` checkpoint is present in `vision/lab/models/` or supplied with `--weights`. It runs on the board crop and can supply evidence for building types. The piece diagnostics show the checkpoint's boxes and confidence scores. Inference reuses the [lab's local-only runtime](../lab/README.md).
+Open [Catan Vision](http://127.0.0.1:8765/image). The server listens on loopback and keeps development results, their exact input stills, masks and filter settings in `vision/runs/visualizer/`. Set `--workspace`, `--catalog` or `--definitions` to use a separate development workspace.
 
-```powershell
-python -B -m vision.visualizer --weights "C:/path/to/catan-best.pt"
-```
+## Image Processing
 
-For a smoke check without a palette, choose [the midgame fixture](../fixtures/championship-2025/full-01h16m23s.jpg). Verify that 19 terrain tiles are recognized, then open **Read pieces** and check the robber candidate on `T35`. Both **Map** and **Overlay** use the results from the upload.
+Choose a phase and a saved pipeline, then select one or more PNG or JPEG files. The uploader accepts up to 20 MiB and 16 megapixels per image. Standalone runs can read terrain and tentative blue, red and orange pieces without a game reference.
+
+For a game, select three or four players and start a new batch. Process a clear overhead **Setup** photo with the tiles and number tokens in place. Accept one aligned reference, process a separate **Start** photo after every player places two settlements and two roads, then accept a successful Start. Gameplay attempts use that reference and palette. Replacing the reference clears the accepted Start and marks dependent results for replay. Saved attempts and evidence stay available after restart. The active game batch resets when the server restarts.
+
+To check the national fixture sequence, inspect and accept Setup and Start, then inspect Gameplay 1 and 2. Start should report eight buildings, eight roads and four locked colors. The robber should appear on T51, T12 and T23 in order.
+
+## Algorithms
+
+Open a saved result from either processing page. **Find board** shows the actual crop and available locator masks. **Read hex layout** shows tile and number evidence. **Read pieces** shows placement candidates, masks and detector boxes when available. Open **Run provenance and raw evidence** for the definition version, implementation fingerprint, input identities, alignment and unknowns.
+
+Select a pipeline and edit supported options. Keep its ID to save a new version, or enter a new ID to duplicate it. A checkpoint binding can use a local checkpoint registered at launch. The **Experimental filters** section has separate source and reference inputs. Click a photo to sample a pixel, save filtered images or masks as PNGs, and reopen named experiments from the menu.
+
+## Video Processing
+
+Enter the full local recording path and its source offset in seconds. The page starts on decoded frame zero. Seek or step through the clip, mark Setup and Start for a photo game, and run one frame or an inclusive range. Reads before Setup and between the explicit Setup and Start frames use a standalone preview. The persisted result includes the frame index, recording hash, timing estimate and phase markers. Index divided by FPS is an estimate for variable-frame-rate footage. Die-face reading, throw episodes and timed moves are unavailable.
+
+## Dataset
+
+On Video Processing, select **Copy frame to Dataset** to carry over the recording and frame index. Register the physical game and recording, then copy the full frame or enter crop bounds. Choose a model, approve image suitability, and draw or import YOLO boxes. Select **Reviewed empty** to approve a genuine negative. The page shows revisions, foreign revisions available for deliberate import, and any detector suggestions. Export a named version after reviewing images from independent training and validation games. The [catalog guide](../dataset/README.md) lists the same CLI operations.
+
+## Optional local inputs
+
+Use `--number-templates` with a local token template file to see candidate, score and margin. The multi-frame proposal, confirmation and lock workflow stays in [pregame setup](../SNAPSHOT.md#pregame-number-setup). Use `--calibration` to offer a locked file calibration, and `--calibration` with `--player-colors` to offer a saved opening palette with it. Use `--weights` to register an existing trusted Catan-trained checkpoint. The photo detector runs on the board crop in a separate process. The [snapshot CLI](../SNAPSHOT.md) also supports isolated board and tray detection.

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dataset · Catan Vision</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dataset.js"></script>
+</head>
+<body data-page="dataset">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Image Processing</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Algorithms</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header"><div><h1>Dataset</h1><p>Review model-specific boxes and export a trainer-ready version.</p></div></div>
+        <details id="capture-frame">
+          <summary>Copy a recording frame</summary>
+          <form id="attach-form" class="fields" hidden>
+            <label>Source <select id="attach-source" required></select></label>
+            <button type="submit">Register open recording</button>
+          </form>
+          <form id="copy-form" class="fields">
+            <label>Recording <select id="media" required></select></label>
+            <label>Frame index <input id="decoded-index" type="number" min="0" value="0" required></label>
+            <label>Optional crop (left, top, right, bottom) <input id="crop" placeholder="0, 0, 1280, 720"></label>
+            <button class="primary" type="submit">Copy into models</button>
+          </form>
+          <p class="muted">Open unregistered recordings in <a href="/video">Video Processing</a> and use Copy frame to Dataset.</p>
+        </details>
+        <details>
+          <summary>Register a local game source</summary>
+          <form id="source-form" class="fields">
+            <label>Source ID <input name="id" required></label>
+            <label>Physical game group <input name="group" required></label>
+            <label>Split <select name="split"><option>train</option><option>val</option><option>test</option></select></label>
+            <label>Local source identifier <input name="locator" required></label>
+            <label>Title <input name="title" required></label>
+            <label>Provenance <input name="provenance" required></label>
+            <label>Reuse notes <input name="reuse_notes" required></label>
+            <button type="submit">Register source</button>
+          </form>
+        </details>
+      </section>
+      <section class="panel work-panel">
+        <div class="fields">
+          <label>Catalog image <select id="frame"></select></label>
+          <label>Model <select id="model"></select></label>
+          <button type="button" id="select-image" disabled>Copy image into models</button>
+          <label>Image suitability <select id="suitability" disabled><option>unreviewed</option><option>approved</option><option>rejected</option></select></label>
+        </div>
+        <p id="image-info" class="muted"></p>
+      </section>
+      <div class="comparison" id="comparison" hidden>
+        <section class="panel image-panel">
+          <div class="panel-heading"><h2>Selected image</h2></div>
+          <div class="image-well"><img id="image" alt="Selected catalog frame"></div>
+          <div id="image-dimensions" class="image-caption"></div>
+        </section>
+        <section class="panel image-panel">
+          <div class="panel-heading">
+            <h2>Bounding boxes</h2>
+            <label class="inline-check"><input type="checkbox" id="suggestions"> Show suggestions</label>
+          </div>
+          <div class="image-well" id="box-well"><canvas id="boxes" aria-label="Bounding-box editor" role="img"></canvas></div>
+          <div id="box-status" class="image-caption">Drag to add a box using the selected class.</div>
+        </section>
+      </div>
+      <section class="panel work-panel" id="review-panel" hidden>
+        <div class="section-header"><div><h2>Review labels</h2><p id="review-status" aria-live="polite"></p></div></div>
+        <div class="fields">
+          <label>Class for new boxes <select id="box-class"></select></label>
+          <button type="button" id="undo-box">Remove last line</button>
+          <label class="file-picker"><span>Load YOLO text</span><input id="label-file" type="file" accept=".txt,text/plain"></label>
+        </div>
+        <form id="review-form" class="form-grid">
+          <label>YOLO labels (class, center x, center y, width, height)
+            <textarea id="labels" rows="5" spellcheck="false"></textarea>
+          </label>
+          <div class="fields">
+            <label>Reviewer <input id="reviewer" required></label>
+            <label>Notes <input id="review-notes"></label>
+            <label class="inline-check"><input id="empty" type="checkbox"> Reviewed empty</label>
+            <button class="primary" type="submit">Save reviewed revision</button>
+            <button id="import-external" type="button" hidden>Import external edit</button>
+          </div>
+        </form>
+        <details>
+          <summary>Revision history</summary>
+          <div id="history" class="revision-list"></div>
+        </details>
+        <div class="fields">
+          <label>Revision from another annotation set <select id="foreign-revision"></select></label>
+          <button id="import-revision" type="button">Import as new revision</button>
+        </div>
+      </section>
+      <section class="panel work-panel">
+        <div class="section-header"><div><h2>Export dataset</h2><p>Use reviewed train and validation images from independent game groups.</p></div></div>
+        <form id="export-form" class="fields">
+          <label>Export version <input id="export-version" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" placeholder="v1" required></label>
+          <button class="primary" type="submit">Export selected model</button>
+        </form>
+        <p id="export-result" class="muted" aria-live="polite"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

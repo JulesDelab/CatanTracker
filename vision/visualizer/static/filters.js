@@ -18,8 +18,8 @@ let timer;
 let rendering = false;
 
 function notice(message, error = false) {
-  field("notice").textContent = message;
-  field("notice").classList.toggle("error", error);
+  field("filter-notice").textContent = message;
+  field("filter-notice").classList.toggle("error", error);
 }
 
 function mode() {
@@ -82,12 +82,12 @@ async function previewPhoto(side) {
     state.url = null;
   }
 
-  if (side === "source") field("dimensions").textContent = "";
+  if (side === "source") field("filter-dimensions").textContent = "";
   status.hidden = false;
   status.textContent = current ? "Loading photo…" : `Choose a ${side} image.`;
   if (!current) return;
   try {
-    const response = await request(`/api/photo?${query}`);
+    const response = await request(`/api/filters/photo?${query}`);
     const image = await response.blob();
     if (job !== state.revision) return;
     state.url = URL.createObjectURL(image);
@@ -97,7 +97,7 @@ async function previewPhoto(side) {
     photo.hidden = false;
     status.hidden = true;
     if (side === "source") {
-      field("dimensions").textContent = `Source · ${photo.naturalWidth} × ${photo.naturalHeight} px`;
+      field("filter-dimensions").textContent = `Source · ${photo.naturalWidth} × ${photo.naturalHeight} px`;
     }
   } catch (error) {
     if (job === state.revision) {
@@ -123,11 +123,8 @@ function schedule() {
   timer = setTimeout(render, 120);
 }
 
-async function render() {
-  if (rendering || !source.value) return;
-  rendering = true;
-  const job = revision;
-  const settings = {
+function currentSettings() {
+  return {
     source: source.value,
     reference: reference.value || null,
     view: field("view").value,
@@ -137,9 +134,16 @@ async function render() {
     filter: activeFilter(),
     ...Object.fromEntries(sliders.map(name => [name, Number(field(name).value)])),
   };
+}
+
+async function render() {
+  if (rendering || !source.value) return;
+  rendering = true;
+  const job = revision;
+  const settings = currentSettings();
   notice("Processing…");
   try {
-    const response = await request("/api/process", {
+    const response = await request("/api/filters/process", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(settings),
@@ -202,11 +206,13 @@ async function upload(input, select) {
   try {
     if (!file.size || file.size > maxBytes) throw new Error("Choose a PNG or JPEG up to 20 MiB.");
     notice("Uploading image…");
-    const response = await request("/api/upload", {
+    const response = await request(`/api/filters/upload?name=${encodeURIComponent(file.name)}`, {
       method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file,
     });
     const {id} = await response.json();
-    select.add(new Option(file.name, id));
+    for (const menu of [source, reference]) {
+      if (![...menu.options].some(item => item.value === id)) menu.add(new Option(file.name, id));
+    }
     select.value = id;
     select.disabled = false;
     changeImage(select === source ? "source" : "reference");
@@ -219,7 +225,7 @@ async function upload(input, select) {
 }
 
 async function init() {
-  const response = await request("/api/options");
+  const response = await request("/api/filters/options");
   const options = await response.json();
   maxBytes = options.maxBytes;
   field("runtime").lastChild.textContent = `OpenCV ${options.opencv} · Local`;
@@ -233,6 +239,9 @@ async function init() {
   if (options.samples.some(sample => sample.id === "02h06m42s")) source.value = "02h06m42s";
   if (options.samples.some(sample => sample.id === "00h30m29s")) reference.value = "00h30m29s";
   if (!source.value) field("view").value = "full";
+  const menu = field("filter-settings");
+  menu.add(new Option("Choose an experiment", ""));
+  for (const item of options.settings) addExperiment(item);
   changeImage("reference", "source");
 }
 
@@ -258,6 +267,47 @@ field("reset").addEventListener("click", () => {
   field("pixel-info").textContent = "Click a photo to sample a pixel.";
   chooseMode(reference.value ? "both" : "color");
   schedule();
+});
+
+const experiments = new Map();
+
+function addExperiment(item) {
+  experiments.set(item.id, item);
+  field("filter-settings").add(new Option(item.name, item.id));
+}
+
+field("filter-settings").addEventListener("change", event => {
+  const item = experiments.get(event.target.value);
+  if (!item) return;
+  const settings = item.settings;
+  field("filter-name").value = item.name;
+  source.value = settings.source;
+  reference.value = settings.reference ?? "";
+  field("view").value = settings.view;
+  field("color").value = settings.color;
+  field("clean").checked = settings.clean;
+  for (const name of sliders) field(name).value = settings[name] ?? defaults[name];
+  for (const radio of document.querySelectorAll('input[name="mode"], input[name="filter"]')) {
+    radio.checked = radio.value === settings[radio.name];
+  }
+  changeImage("source", "reference");
+});
+
+field("filter-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!source.value) return notice("Choose a source image to save.", true);
+  try {
+    const response = await request("/api/filters/settings", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name: field("filter-name").value, settings: currentSettings()}),
+    });
+    const item = await response.json();
+    addExperiment(item);
+    field("filter-settings").value = item.id;
+    notice(`Saved ${item.name}.`);
+  } catch (error) {
+    notice(error.message, true);
+  }
 });
 
 init().catch(error => notice(error.message, true));

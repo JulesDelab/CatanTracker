@@ -1,464 +1,381 @@
-import {drawMap, drawPhoto} from "./canvas.js";
+import {byId, node, notice, request, get, post, fill, markPage} from "./client.js";
+import {showFrame} from "./viewer.js";
 
-const byId = id => document.getElementById(id);
-const fileInput = byId("file");
-const playersInput = byId("players");
-const gameForm = byId("game-form");
-const newGame = byId("new-game");
-const gameSteps = byId("game-steps");
-const setupPreview = byId("setup-preview");
-const setupPhoto = byId("setup-photo");
-const showTileValues = byId("show-tile-values");
-const pieceSettings = byId("piece-settings");
-const weightsInput = byId("weights");
-const original = byId("original");
-const inputCrop = byId("input-crop");
-const inputViewControls = byId("input-view-controls");
-const inputViewButtons = inputViewControls.querySelectorAll("button");
-const resultCanvas = byId("result-canvas");
-const stageTabs = byId("stage-tabs");
-const stageContent = byId("stage-content");
-const viewControls = byId("view-controls");
-let settings;
-let game;
-let frame;
-let result;
-let selectedStage = "layout";
-let inputView = "full";
-let boardView = "map";
+const page = document.body.dataset.page;
+const pipeline = byId("pipeline");
+const runList = byId("run-list");
+const phaseNames = {standalone: "Standalone", setup: "Setup", start: "Start", gameplay: "Gameplay",
+  "pre-setup": "Before Setup", "before-start": "Before Start"};
+let state, options, currentRun, recording;
+let index = 0;
+let markers = {};
+let seekRevision = 0;
+let selectionRevision = 0;
 let busy = false;
 
-function node(tag, text, className) {
-  const element = document.createElement(tag);
-  if (text !== undefined) element.textContent = text;
-  if (className) element.className = className;
-  return element;
+function pipelineKey(definition) {
+  return definition.id + "@" + definition.version;
 }
 
-function notice(message = "", error = false) {
-  const element = byId("notice");
-  element.textContent = message;
-  element.hidden = !message;
-  element.classList.toggle("error", error);
+function selectedPipeline() {
+  return state.pipelines.find(item => pipelineKey(item) === pipeline.value);
 }
 
-function syncControls() {
-  fileInput.disabled = !settings || busy;
-  playersInput.disabled = !settings || busy;
-  newGame.disabled = playersInput.disabled || !playersInput.value;
-  const canRunDetector = frame && (!game || (frame.gameId === game.id && frame.gameStage === "gameplay"));
-  pieceSettings.hidden = selectedStage !== "pieces" || !canRunDetector || !settings?.weights.length;
-  pieceSettings.disabled = busy;
-}
-
-function renderGame() {
-  const stage = game?.stage;
-  const instructions = {
-    setup: "Upload an overhead photo with all tiles and number tokens in place. Keep the robber and player pieces off the board.",
-    opening: "Upload a separate overhead photo once every player has placed two settlements and two roads.",
-    gameplay: `Colors locked (${game?.colors.join(", ")}). Upload a gameplay photo whenever you want to inspect the board.`,
-  };
-  const uploadLabels = {setup: "Upload setup photo", opening: "Upload opening photo", gameplay: "Upload gameplay photo"};
-  byId("game-title").textContent = game ? `Game setup · ${game.players} players` : "Game setup";
-  byId("game-instructions").textContent = instructions[stage] ?? "Choose the player count to set up piece colors for a game.";
-  byId("file-label").textContent = uploadLabels[stage] ?? "Inspect a photo";
-  newGame.textContent = game ? "Start new game" : "Start game";
-  gameSteps.hidden = !game;
-  for (const item of gameSteps.children) {
-    if (item.dataset.gameStage === stage) item.setAttribute("aria-current", "step");
-    else item.removeAttribute("aria-current");
-  }
-  setupPreview.hidden = !game?.setup_url;
-  if (game?.setup_url && setupPhoto.getAttribute("src") !== game.setup_url) setupPhoto.src = game.setup_url;
-  if (setupPreview.hidden) {
-    setupPreview.open = false;
-    setupPhoto.removeAttribute("src");
+function updatePipelineOptions() {
+  const definition = selectedPipeline();
+  if (page === "algorithms") return renderPipelineEditor(definition);
+  byId("calibration-field").hidden = !definition?.required_inputs.includes("calibration")
+    && definition?.reader !== "photo.inspect";
+  const binding = definition?.model_binding;
+  const phaseAllowed = !binding?.phase || page === "video" || byId("phase").value === binding.phase;
+  byId("weights-field").hidden = !binding || !phaseAllowed || (!binding.checkpoint && !options.weights.length);
+  if (!byId("weights-field").hidden) {
+    const menu = byId("weights");
+    const choices = options.detector_missing.length ? [] : options.weights.map(item => [item.id, item.name]);
+    fill(menu, [...(binding.checkpoint ? [["saved", "Saved binding"]] : []), ...choices], "Off",
+      binding.checkpoint ? "saved" : "");
   }
 }
 
-function renderInspection() {
-  renderInput();
-  renderResult();
-  renderStage();
+function populatePipelines(preferred) {
+  const entries = state.pipelines.filter(item => page !== "image" ||
+    (item.reader === "game.Game.inspect") === (byId("phase").value !== "standalone"));
+  fill(pipeline, entries.map(item => [pipelineKey(item), item.name + " · v" + item.version]), null, preferred);
+  updatePipelineOptions();
 }
 
-async function loadFrame(file) {
-  if (file.size === 0 || file.size > settings.max_bytes) {
-    throw new Error("Choose a PNG or JPEG image no larger than 20 MiB.");
+function filteredAttempts() {
+  return state.attempts.filter(item => page === "algorithms" || item.workflow === page);
+}
+
+function attemptLabel(item) {
+  const phase = phaseNames[item.phase];
+  const accepted = item.id === state.setup || item.id === state.opening;
+  const status = item.issue ? " · Review needed" : item.stale ? " · Replay needed" : accepted ? " · Accepted" : "";
+  return [phase, item.name].filter(Boolean).join(" · ") + status;
+}
+
+async function refresh(preferred) {
+  state = await get("/api/studio");
+  fill(runList, filteredAttempts().map(item => [item.id, attemptLabel(item)]).reverse(),
+    "Choose a result", preferred);
+  if (page === "image") renderBatch();
+}
+
+function renderBatch() {
+  const label = id => state.attempts.find(item => item.id === id)?.name ?? "Waiting for acceptance";
+  byId("batch-summary").replaceChildren(...[["Setup reference", label(state.setup)],
+    ["Start palette", label(state.opening)], ["Players", String(state.players)]].map(([name, detail]) => {
+      const item = node("div");
+      item.append(node("strong", name), node("span", detail));
+      return item;
+    }));
+  byId("players").value = state.players;
+  updateAttemptControls();
+}
+
+function updateAttemptControls() {
+  const attempt = state.attempts.find(item => item.id === runList.value);
+  const canAccept = attempt?.batch === state.batch && ["setup", "start"].includes(attempt.phase) &&
+    !attempt.issue && !attempt.stale && ![state.setup, state.opening].includes(attempt.id);
+  byId("accept").disabled = busy || !canAccept;
+  byId("replay").disabled = busy || !attempt;
+  byId("attempt-detail").textContent = attempt?.issue ?? (attempt?.stale
+    ? "The accepted reference or opening changed. Replay this attempt against the current game." : "");
+}
+
+async function showResult(id) {
+  const generation = ++selectionRevision;
+  if (!id) return;
+  const item = await get("/api/studio/result", {id});
+  if (generation !== selectionRevision) return;
+  currentRun = item;
+  if (page === "image") updateAttemptControls();
+  const link = byId("algorithm-link");
+  if (link) {
+    link.href = "/algorithms?" + new URLSearchParams({result: id});
+    link.hidden = false;
   }
-  const url = URL.createObjectURL(file);
-  const image = new Image();
-  image.src = url;
-  try {
-    await image.decode();
-  } catch {
-    URL.revokeObjectURL(url);
-    throw new Error("The browser could not open this image. Choose a readable PNG or JPEG.");
+  if (page === "algorithms") {
+    const provenance = item.provenance;
+    byId("result-info").textContent = provenance.pipeline.name + " · v" + provenance.pipeline.version +
+      " · implementation " + provenance.implementation + " · " + item.summary.name;
+    byId("result-json").textContent = JSON.stringify({issue: item.issue, source_frame: item.summary.frame,
+      provenance, request: item.request, crops: item.display.zones, alignment: item.display.alignment,
+      masks: item.display.masks, recognition: item.result}, null, 2);
+    byId("result-details").hidden = false;
   }
-  if (image.naturalWidth * image.naturalHeight > 16_000_000) {
-    URL.revokeObjectURL(url);
-    throw new Error("Choose an image with at most 16 megapixels.");
+  if (page === "video" && recording && item.summary.frame?.recording_sha256 === recording.sha256 &&
+      item.summary.frame.source_offset === recording.offset) {
+    setPosition(item.summary.frame.index);
   }
-  if (frame) URL.revokeObjectURL(frame.url);
-  frame = {file, url, image, gameId: game?.id, gameStage: game?.stage};
-  original.src = url;
-  byId("input-placeholder").hidden = true;
-  byId("image-caption").textContent = file.name;
+  await showFrame(item.image_url, item.summary.name, item.display);
 }
 
-function clearInspection() {
-  if (frame) URL.revokeObjectURL(frame.url);
-  frame = result = undefined;
-  original.removeAttribute("src");
-  byId("input-placeholder").hidden = false;
-  byId("image-caption").textContent = "PNG or JPEG";
-  byId("dimensions").textContent = "";
+function runOptions() {
+  const values = {pipeline: pipeline.value};
+  if (!byId("calibration-field").hidden) values.calibration = byId("calibration").value;
+  if (!byId("weights-field").hidden && byId("weights").value !== "saved") values.weights = byId("weights").value;
+  return values;
 }
 
-function receiveGame(updatedGame) {
-  if (game?.id !== updatedGame?.id) clearInspection();
-  game = updatedGame;
-  renderGame();
-}
-
-async function createGame(event) {
-  event.preventDefault();
-  if (!settings || busy || !playersInput.value) return;
+async function action(callback) {
+  if (busy) return;
   busy = true;
-  syncControls();
+  const controls = page === "image" ? ["files", "run-fixture", "new-batch"]
+    : page === "video" ? ["run-frame", "recording-form", "range-form"] : ["pipeline-form"];
+  const buttons = controls.flatMap(id => {
+    const control = byId(id);
+    return control instanceof HTMLFormElement ? [...control.querySelectorAll('button[type="submit"]')] : [control];
+  });
+  for (const button of buttons) button.disabled = true;
+  notice();
+  if (page === "image") updateAttemptControls();
   try {
-    const options = new URLSearchParams({players: playersInput.value, previous: game?.id ?? ""});
-    const response = await fetch(`/api/game?${options}`, {method: "POST"});
-    const data = await response.json();
-    if (Object.hasOwn(data, "game")) receiveGame(data.game);
-    if (!response.ok) throw new Error(data.error ?? "Could not start a game.");
-    playersInput.value = "";
-    notice();
-    selectStage("layout");
+    return await callback();
   } catch (error) {
-    renderInspection();
     notice(error.message, true);
   } finally {
     busy = false;
-    syncControls();
+    for (const button of buttons) button.disabled = false;
+    if (page === "image") updateAttemptControls();
   }
 }
 
-async function inspectSelection(file) {
-  if (!settings || busy || (!frame && !file)) return;
-  busy = true;
-  notice("Inspecting the selected frame…");
-  syncControls();
-  try {
-    if (file) {
-      await loadFrame(file);
-      if (game) selectStage(game.stage === "setup" ? "layout" : "pieces");
+async function inspectFiles(files, initial = {}) {
+  const params = {...runOptions(), phase: byId("phase").value, ...initial};
+  await action(async () => {
+    let last, failures = [];
+    for (const file of files) {
+      const name = file.name;
+      notice("Inspecting " + name + "…");
+      try {
+        const response = await request("/api/studio/image?" + new URLSearchParams({...params, name}),
+          {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file});
+        last = await response.json();
+      } catch (error) {
+        failures.push(name + " · " + error.message);
+      }
     }
-    result = undefined;
-    renderInspection();
-    const options = new URLSearchParams(game ? {game: frame.gameId, stage: frame.gameStage} : {preset: "read", region: "auto"});
-    if (weightsInput.value && (!game || frame.gameStage === "gameplay")) options.set("weights", weightsInput.value);
-    const endpoint = game ? "/api/game/frame" : "/api/run";
-    const response = await fetch(`${endpoint}?${options}`, {
-      method: "POST",
-      headers: {"Content-Type": "application/octet-stream"},
-      body: frame.file,
+    await refresh(last?.summary.id);
+    if (last) await showResult(last.summary.id);
+    notice(failures.join(" | ") || (last?.issue ?? (last ? "Attempt saved." : "")), !!failures.length || !!last?.issue);
+  });
+}
+
+function initImage() {
+  const fileInput = byId("files");
+  fill(byId("fixture"), state.fixtures.map(item => [item.id, item.name]), null);
+  byId("phase").addEventListener("change", () => populatePipelines(
+    byId("phase").value === "standalone" ? "standalone-photo@1" : "photo-game@1"));
+  fileInput.addEventListener("change", () => {
+    const files = [...fileInput.files];
+    fileInput.value = "";
+    if (files.length) inspectFiles(files);
+  });
+  byId("run-fixture").addEventListener("click", async () => {
+    if (busy) return;
+    const id = byId("fixture").value;
+    const phase = {"00h30m29s": "setup", "00h48m02s": "start", "01h21m28s": "gameplay",
+      "02h06m42s": "gameplay", "championship-midgame": "standalone"}[id];
+    try {
+      byId("phase").value = phase;
+      populatePipelines(phase === "standalone" ? "standalone-photo@1" : "photo-game@1");
+      const response = await request("/api/studio/fixture?" + new URLSearchParams({id}));
+      const fixture = state.fixtures.find(item => item.id === id);
+      await inspectFiles([new File([await response.blob()], fixture.name)]);
+    } catch (error) {
+      notice(error.message, true);
+    }
+  });
+  byId("new-batch").addEventListener("click", () => action(async () => {
+    await post("/api/studio/batch", {action: "reset", players: Number(byId("players").value)});
+    byId("phase").value = "setup";
+    populatePipelines("photo-game@1");
+    await refresh();
+    notice("New game batch started.");
+  }));
+  byId("accept").addEventListener("click", () => action(async () => {
+    const id = runList.value;
+    const attempt = state.attempts.find(item => item.id === id);
+    await post("/api/studio/batch", {action: "accept", id});
+    await refresh(id);
+    byId("phase").value = attempt.phase === "setup" ? "start" : "gameplay";
+    populatePipelines(pipelineKey(attempt.pipeline));
+    notice(phaseNames[attempt.phase] + " accepted.");
+  }));
+  byId("replay").addEventListener("click", () => action(async () => {
+    notice("Replaying attempt…");
+    const result = await post("/api/studio/batch", {action: "replay", id: runList.value});
+    await refresh(result.summary.id);
+    await showResult(result.summary.id);
+    notice(result.issue ?? "Replay saved.", !!result.issue);
+  }));
+}
+
+function setPosition(position) {
+  index = position;
+  byId("frame-index").value = position;
+  byId("seek").value = position;
+  const seconds = position / recording.fps;
+  byId("frame-time").textContent = "Frame " + position + " of " + (recording.count - 1) +
+    " · recording " + seconds.toFixed(3) + " s · source " + (seconds + recording.offset).toFixed(3) +
+    " s · estimated from frame index and FPS";
+  byId("dataset-link").href = "/dataset?" + new URLSearchParams({recording: recording.id, index: position});
+}
+
+async function seek(position) {
+  if (!recording) return;
+  const job = ++seekRevision;
+  ++selectionRevision;
+  position = Math.min(recording.count - 1, Math.max(0, Math.round(position)));
+  setPosition(position);
+  runList.value = "";
+  byId("algorithm-link").hidden = true;
+  const query = new URLSearchParams({recording: recording.id, index: position});
+  try {
+    await showFrame("/api/studio/video/frame?" + query, recording.name + " · frame " + position);
+  } catch (error) {
+    if (job === seekRevision) notice(error.message, true);
+  }
+}
+
+async function runVideo(start, end, step) {
+  await action(async () => {
+    notice("Processing recording frames…");
+    const {results} = await post("/api/studio/video/run", {...runOptions(), ...markers,
+      recording: recording.id, start, end, step});
+    const last = results.at(-1);
+    await refresh(last.id);
+    await showResult(last.id);
+    notice(results.length + (results.length === 1 ? " frame saved." : " frames saved."));
+  });
+}
+
+function initVideo() {
+  byId("recording-form").addEventListener("submit", event => {
+    event.preventDefault();
+    action(async () => {
+      notice("Opening recording…");
+      recording = await post("/api/studio/video/open", {path: byId("recording-path").value,
+        offset: Number(byId("offset").value)});
+      markers = {};
+      byId("markers").textContent = "No phase markers";
+      byId("video-controls").hidden = false;
+      for (const id of ["frame-index", "seek", "range-start", "range-end"]) byId(id).max = recording.count - 1;
+      byId("range-start").value = 0;
+      byId("range-end").value = recording.count - 1;
+      notice();
+      await seek(0);
     });
-    const data = await response.json();
-    if (Object.hasOwn(data, "game")) receiveGame(data.game);
-    if (!response.ok) throw new Error(data.error ?? "The pipeline failed.");
-    result = game ? data.result : data;
-    notice(data.issue, Boolean(data.issue));
-    renderInspection();
-  } catch (error) {
-    renderInspection();
-    notice(error.message, true);
-  } finally {
-    busy = false;
-    syncControls();
+  });
+  byId("frame-index").addEventListener("change", event => seek(Number(event.target.value)));
+  byId("seek").addEventListener("input", event => seek(Number(event.target.value)));
+  byId("previous").addEventListener("click", () => seek(index - 1));
+  byId("next").addEventListener("click", () => seek(index + 1));
+  for (const marker of ["setup", "start"]) {
+    byId("mark-" + marker).addEventListener("click", () => {
+      markers[marker === "start" ? "opening" : marker] = index;
+      byId("markers").textContent = ["Setup " + (markers.setup ?? "—"), "Start " + (markers.opening ?? "—")].join(" · ");
+    });
   }
+  byId("run-frame").addEventListener("click", () => runVideo(index, index, 1));
+  byId("range-form").addEventListener("submit", event => {
+    event.preventDefault();
+    runVideo(...["start", "end", "step"].map(key => Number(byId("range-" + key).value)));
+  });
 }
 
-function renderInput() {
-  const locating = selectedStage === "regions";
-  const bounds = locating ? undefined : result?.zones.board;
-  const showCrop = Boolean(bounds) && inputView === "crop";
-  byId("original-title").textContent = locating ? "Original image" : "Input image";
-  inputViewControls.hidden = locating || !frame;
-  for (const button of inputViewButtons) {
-    const cropButton = button.dataset.inputView === "crop";
-    button.setAttribute("aria-pressed", String(cropButton === showCrop));
-    if (cropButton) button.disabled = !bounds;
-  }
-  original.hidden = !frame || showCrop;
-  inputCrop.hidden = !showCrop;
-  if (!frame) return;
-  let size = [frame.image.naturalWidth, frame.image.naturalHeight];
-  if (showCrop) {
-    const [left, top, right, bottom] = bounds;
-    size = [right - left, bottom - top];
-    drawPhoto(inputCrop, frame.image, {bounds});
-  }
-  byId("dimensions").textContent = size.join(" × ");
-}
-
-function renderResult() {
-  const zones = result?.zones ?? {};
-  const regions = selectedStage === "regions";
-  const pieces = selectedStage === "pieces";
-  const terrain = result?.hex_layout;
-  const state = pieces ? result?.board : terrain;
-  const aligned = Boolean(state?.tiles?.length) && !regions;
-  const mapVisible = aligned && boardView === "map";
-  const boxes = result?.detector?.zones.board.detections;
-  const canDraw = regions ? Boolean(zones.board) : aligned || (pieces && Boolean(boxes));
-  const placeholder = byId("result-placeholder");
-  const caption = byId("result-caption");
-  byId("result-title").textContent = {regions: "Board region", layout: "Hex layout", pieces: "Piece candidates"}[selectedStage];
-  viewControls.hidden = !aligned;
-  byId("map-value-control").hidden = !mapVisible;
-  byId("map-legend").hidden = !mapVisible;
-  for (const button of viewControls.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", button.dataset.view === boardView);
-  }
-  resultCanvas.hidden = !canDraw;
-  placeholder.hidden = canDraw;
-  placeholder.textContent = result ? (regions ? "Board not found." : "No result to display.") : "Choose an image to see the result.";
-  caption.textContent = "";
-  if (!canDraw) return;
-
-  if (regions) {
-    drawPhoto(resultCanvas, frame.image, {zones});
-    caption.textContent = "Detected board outline";
-    return;
-  }
-  if (mapVisible) drawMap(resultCanvas, state, result.map, {pieces, values: showTileValues.checked});
-  else drawPhoto(resultCanvas, frame.image, {bounds: zones.board, state: aligned ? state : undefined,
-    grid: aligned && !pieces ? {edges: terrain.edges, vertices: terrain.intersections} : undefined,
-    detections: aligned ? undefined : boxes});
-
-  if (!aligned) caption.textContent = `${boxes.length} local board detections`;
-  else if (pieces) caption.textContent = `${state.roads.length} road candidates · ${state.buildings.length} building candidates`;
-  else caption.textContent = `${countTerrain(terrain)} of ${terrain.tiles.length} terrain tiles recognized`;
-}
-
-function countTerrain(layout) {
-  return layout.tiles.filter(tile => tile.terrain !== null).length;
-}
-
-function describe(text) {
-  stageContent.append(node("p", text, "stage-description"));
-}
-
-function readout(entries) {
-  const list = node("dl", undefined, "readout");
-  for (const [key, value] of entries) {
-    const entry = node("div");
-    entry.append(node("dt", key), node("dd", value));
-    list.append(entry);
-  }
-  stageContent.append(list);
-}
-
-function figures(previews, container = stageContent) {
-  const grid = node("div", undefined, "stage-figures");
-  for (const [caption, preview] of previews) {
-    const figure = node("figure");
-    let visual;
-    if (typeof preview === "string") {
-      visual = node("img");
-      visual.alt = caption;
-      visual.src = preview;
-    } else {
-      visual = node("canvas");
-      visual.setAttribute("role", "img");
-      visual.setAttribute("aria-label", caption);
-      drawPhoto(visual, frame.image, preview);
-    }
-    figure.append(visual, node("figcaption", caption));
-    grid.append(figure);
-  }
-  container.append(grid);
-}
-
-function table(headers, rows, container = stageContent) {
-  const wrap = node("div", undefined, "table-wrap");
-  const table = node("table");
-  const head = table.createTHead().insertRow();
-  for (const header of headers) {
-    const cell = node("th", header);
-    cell.scope = "col";
-    head.append(cell);
-  }
-  const body = table.createTBody();
-  for (const values of rows) {
-    const row = body.insertRow();
-    for (const value of values) row.append(node("td", value));
-  }
-  wrap.append(table);
-  container.append(wrap);
-}
-
-function regionStage() {
-  const {board} = result.zones;
-  if (!board) describe("Use a clear overhead image showing the entire board and the edges of the land hexes.");
-  readout([["Board bounds (px)", board?.join(", ") ?? "Board not found"]]);
-  const previews = [];
-  if (board) previews.push(["Board crop", {bounds: board}]);
-  if (result.locator_mask) previews.push(["Board locator mask", result.locator_mask]);
-  if (previews.length) figures(previews);
-}
-
-function layoutStage() {
-  const layout = result.hex_layout;
-  if (layout?.status !== "aligned") {
-    describe("The grid could not be aligned. Use a clear overhead image that shows all 19 hexes.");
-    if (layout?.outline_agreement != null) readout([["Outline agreement", `${Math.round(layout.outline_agreement * 100)}%`]]);
-    return;
-  }
-  const method = layout.source === "setup_photo" ? "Aligned to setup photo" : "Board outline and tile color";
-  const readings = [["Method", method], ["Terrain recognized", `${countTerrain(layout)} of ${layout.tiles.length}`]];
-  if (layout.outline_agreement != null) readings.push(["Outline agreement", `${Math.round(layout.outline_agreement * 100)}%`]);
-  readout(readings);
-  describe("Tile match counts how many of six sampled areas agree on the terrain. Four are needed to show a terrain label.");
-  const needsTemplates = layout.tiles.some(tile => tile.number_status === "templates_required");
-  if (needsTemplates) describe("Number matching requires local token templates.");
-  else if (layout.tiles.some(tile => tile.number_match)) describe("Number match shows the template score and its lead over the next candidate.");
-  table(["Tile ID", "Terrain", "Tile match", "Value", "Number match"], layout.tiles.map(tile =>
-    [tile.id, tile.terrain ?? "Unknown", tile.supporting_sectors == null ? "—" : `${tile.supporting_sectors}/6`,
-      tile.terrain === "desert" ? "—" : tile.number ?? "Unknown", numberMatch(tile)]));
-}
-
-function numberMatch(tile) {
-  const match = tile.number_match;
-  if (match) {
-    const score = `${match.score} · lead ${match.margin}`;
-    return tile.number_status === "ambiguous" ? `Tentative ${match.candidate} · ${score}` : score;
-  }
-  if (tile.number_status === "unreadable") return "Unreadable";
-  return "—";
-}
-
-function piecesStage() {
-  const {board} = result;
-  if (!board?.tiles?.length) {
-    if (!result.zones.board) describe("The board must be visible to read pieces.");
-    else describe("The hex grid could not be aligned. Use a clear overhead image showing the whole board.");
-    if (result.detector) detectorDetails();
-    return;
-  }
-  const blocked = board.tiles.find(tile => tile.id === board.robber.tile_id);
-  const unknownTypes = board.buildings.filter(piece => !piece.type).length;
-  const colorStatus = board.player_color_status === "locked"
-    ? `Locked · ${Object.keys(board.player_palette.colors).join(", ")}`
-    : ({single_photo: "Single photo · blue, red, orange", legacy: "Development color masks"}[board.player_color_status]
-      ?? "Awaiting opening placements");
-  if (board.player_color_status === "single_photo") describe("Use game setup to learn white and other player colors.");
-  describe("Unlisted locations are unknown. Building candidates can have an unknown type.");
-  readout([["Player colors", colorStatus], ["Road candidates", board.roads.length], ["Building candidates", board.buildings.length],
-    ["Unknown building types", unknownTypes], ["Robber candidate", blocked
-      ? [blocked.id, blocked.terrain, blocked.number].filter(value => value != null).join(" · ") : "Unknown"]]);
-  if (result.review_comparison) {
-    const {roads, buildings, robber_tile: robberTile} = result.review_comparison;
-    stageContent.append(node("h3", "Reviewed midgame comparison", "detail-heading"));
-    const status = blocked?.id === robberTile ? `Match on ${robberTile}` : `Expected ${robberTile}`;
-    readout([["Roads matched", `${roads.matches} of ${roads.reviewed} · ${roads.extra} extra`],
-      ["Building locations matched", `${buildings.matches} of ${buildings.reviewed} · ${buildings.extra} extra`],
-      ["Robber tile", status]]);
-  }
-  const rows = [
-    ...board.roads.map(piece => [piece.edge_id, `${piece.color} road`, piece.evidence?.replaceAll("_", " ") ?? "Color stripe"]),
-    ...board.buildings.map(piece => [piece.vertex_id, `${piece.color} ${piece.type ?? "building"}`,
-      piece.type_evidence?.join(", ").replaceAll("_", " ") ?? "Type unknown"]),
-  ];
-  if (rows.length) table(["Location", "Candidate", "Evidence"], rows);
-  if (Object.keys(result.masks ?? {}).length) {
-    const details = node("details", undefined, "stage-details");
-    details.append(node("summary", "Player-color masks"));
-    figures(Object.entries(result.masks).map(([color, source]) => [`${color[0].toUpperCase()}${color.slice(1)} mask`, source]), details);
-    stageContent.append(details);
-  }
-  if (result.detector) detectorDetails();
-}
-
-function detectorDetails() {
-  const {detector} = result;
-  const {detections} = detector.zones.board;
-  const details = node("details", undefined, "stage-details");
-  const checkpoint = detector.weights.split(/[\\/]/).at(-1);
-  details.append(node("summary", `Local board detector · ${checkpoint}`));
-  if (detections.length) {
-    figures([["Board detector boxes", {bounds: result.zones.board, detections}]], details);
-    table(["Object", "Confidence", "Box in original pixels"], detections.map(detection =>
-      [detection.class.replaceAll("_", " "), `${Math.round(detection.confidence * 100)}%`,
-        detection.frame_xyxy.map(Math.round).join(", ")]), details);
-  } else details.append(node("p", "No objects passed the detector confidence threshold.", "stage-description"));
-  stageContent.append(details);
-}
-
-const stages = {
-  regions: ["Region diagnostics", regionStage],
-  layout: ["Tile readings", layoutStage],
-  pieces: ["Placement diagnostics", piecesStage],
+const editorOptions = {
+  "photo.inspect": [
+    ["preset", "Preset", ["find", "layout", "read"], "read"],
+    ["region", "Board region", ["auto", "full"], "auto"],
+    ["legacy_piece_colors", "Use legacy piece masks", null, false],
+    ["find_tray", "Find tray", null, false],
+  ],
+  "game.Game.inspect": [["players", "Players", [3, 4], 4]],
+  "snapshot.read_snapshot": [
+    ["locate_board", "Locate board", null, false], ["locate_tray", "Locate tray", null, false],
+    ["read_pieces", "Read pieces", null, false], ["read_hexes", "Read hexes", null, false],
+    ["legacy_piece_colors", "Use legacy piece masks", null, false],
+  ],
 };
 
-function renderStage() {
-  const [title, render] = stages[selectedStage];
-  byId("stages-title").textContent = title;
-  stageContent.replaceChildren();
-  if (result) render();
-  else stageContent.append(node("p", "Diagnostics appear after an inspection.", "empty"));
-}
-
-async function start() {
-  try {
-    const [response, session] = await Promise.all([fetch("/api/options"), fetch("/api/game")]);
-    if (!response.ok || !session.ok) throw new Error("Could not load the local pipeline settings.");
-    settings = await response.json();
-    const current = await session.json();
-    receiveGame(current.game);
-    if (game && game.stage !== "setup") selectStage("pieces");
-    for (const option of settings.weights) weightsInput.add(new Option(option.name, option.id));
-    if (settings.weights.length && settings.detector_missing.length) {
-      weightsInput.disabled = true;
-      byId("detector-hint").textContent = "Local vision runtime unavailable.";
+function renderPipelineEditor(definition) {
+  if (!definition) return;
+  byId("pipeline-name").value = definition.name;
+  byId("pipeline-id").value = definition.id;
+  byId("pipeline-info").textContent = definition.stages.map(stage => stage.replaceAll("_", " ")).join(" → ");
+  const binding = definition.model_binding;
+  const weights = options.detector_missing.length ? [] : options.weights;
+  const checkpoint = weights.find(item => item.path === binding?.checkpoint);
+  byId("binding-field").hidden = !binding || (!weights.length && !binding.checkpoint);
+  const unavailable = binding?.checkpoint && !checkpoint;
+  const choices = weights.map(item => [item.id, item.name]);
+  if (unavailable) choices.unshift(["keep", "Keep saved binding"]);
+  fill(byId("binding"), choices, "Off", checkpoint?.id ?? (unavailable ? "keep" : ""));
+  const editor = byId("pipeline-editor");
+  editor.replaceChildren();
+  for (const [key, title, choices, fallback] of editorOptions[definition.reader]) {
+    const label = node("label");
+    const input = node(choices ? "select" : "input");
+    input.name = key;
+    if (choices) {
+      fill(input, choices.map(choice => [choice, choice]), null, String(definition.options[key] ?? fallback));
+      label.append(title, input);
+    } else {
+      label.className = "inline-check";
+      input.type = "checkbox";
+      input.checked = definition.options[key] ?? fallback;
+      label.append(input, title);
     }
-    syncControls();
-  } catch (error) {
-    notice(error.message, true);
+    editor.append(label);
   }
 }
 
-gameForm.addEventListener("submit", createGame);
-showTileValues.addEventListener("change", renderResult);
-playersInput.addEventListener("change", syncControls);
-fileInput.addEventListener("change", () => {
-  const file = fileInput.files[0];
-  fileInput.value = "";
-  if (file) inspectSelection(file);
-});
-weightsInput.addEventListener("change", () => inspectSelection());
-const stageButtons = stageTabs.querySelectorAll("[data-stage]");
-function selectStage(stage) {
-  selectedStage = stage;
-  for (const tab of stageButtons) tab.setAttribute("aria-pressed", String(tab.dataset.stage === stage));
-  renderInspection();
-  syncControls();
-}
-for (const button of stageButtons) {
-  button.addEventListener("click", () => selectStage(button.dataset.stage));
-}
-for (const button of inputViewButtons) {
-  button.addEventListener("click", () => {
-    inputView = button.dataset.inputView;
-    renderInput();
+function initAlgorithms() {
+  byId("pipeline-form").addEventListener("submit", event => {
+    event.preventDefault();
+    action(async () => {
+      const definition = selectedPipeline();
+      const values = {};
+      for (const [key, , choices] of editorOptions[definition.reader]) {
+        const input = byId("pipeline-form").elements[key];
+        values[key] = choices ? (key === "players" ? Number(input.value) : input.value) : input.checked;
+      }
+      const request = {source: pipelineKey(definition), id: byId("pipeline-id").value,
+        name: byId("pipeline-name").value, options: values};
+      if (byId("binding").value !== "keep") request.weights = byId("binding").value;
+      const saved = await post("/api/studio/pipeline", request);
+      await refresh();
+      populatePipelines(pipelineKey(saved));
+      notice("Saved " + saved.name + " · v" + saved.version + ".");
+    });
   });
-}
-for (const button of viewControls.querySelectorAll("button")) {
-  button.addEventListener("click", () => {
-    boardView = button.dataset.view;
-    renderResult();
-  });
+  import("./filters.js").catch(error => notice(error.message, true));
 }
 
-start();
+async function init() {
+  markPage();
+  const requested = new URLSearchParams(location.search).get("result");
+  await Promise.all([refresh(requested), get("/api/options").then(data => { options = data; })]);
+  if (page !== "algorithms") {
+    fill(byId("calibration"), options.calibrations.map(item => [item.id, item.name]),
+      "Choose calibration", options.opening_calibration ?? "");
+    fill(byId("weights"), options.weights.map(item => [item.id, item.name]), "Off");
+  }
+  populatePipelines("standalone-photo@1");
+  pipeline.addEventListener("change", updatePipelineOptions);
+  runList.addEventListener("change", () => {
+    if (page === "image") updateAttemptControls();
+    showResult(runList.value).catch(error => notice(error.message, true));
+  });
+  ({image: initImage, video: initVideo, algorithms: initAlgorithms})[page]();
+  if (requested && runList.value) {
+    await showResult(runList.value);
+    const version = currentRun?.provenance.pipeline;
+    if (page === "algorithms" && version) populatePipelines(pipelineKey(version));
+  }
+}
+
+init().catch(error => notice(error.message, true));

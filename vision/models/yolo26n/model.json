@@ -1,0 +1,17 @@
+{
+  "id": "yolo26n",
+  "purpose": "Candidate Catan object localization detector",
+  "annotation_set": "yolo26n",
+  "class_map_version": "catan-yolo-v1",
+  "classes": [
+    "die",
+    "settlement",
+    "city",
+    "road",
+    "robber",
+    "number_token",
+    "terrain_hex"
+  ],
+  "checkpoint": null,
+  "training_status": "proposed"
+}

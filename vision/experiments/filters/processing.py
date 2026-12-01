@@ -13,7 +13,7 @@ from ...board.layout.terrain import read_hex_layout
 from ...board.registration import register_board
 from ...board.snapshot import projected_tile_width
 from ...frame.locator import locate_board
-from ...visualizer.pipeline import image_size
+from ...frame.images import image_size
 
 
 @dataclass(eq=False, frozen=True)

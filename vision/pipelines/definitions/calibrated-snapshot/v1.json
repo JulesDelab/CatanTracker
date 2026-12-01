@@ -1,0 +1,33 @@
+{
+  "id": "calibrated-snapshot",
+  "version": 1,
+  "name": "Calibrated Snapshot",
+  "reader": "snapshot.read_snapshot",
+  "stages": [
+    "locate_regions",
+    "zone_detector",
+    "align_reference",
+    "read_pieces",
+    "apply_exact_image_review"
+  ],
+  "options": {
+    "locate_board": false,
+    "locate_tray": false,
+    "read_pieces": false,
+    "read_hexes": false,
+    "legacy_piece_colors": false,
+    "size": 640,
+    "device": "cpu",
+    "confidence": 0.25
+  },
+  "required_inputs": [
+    "calibration"
+  ],
+  "model_binding": {
+    "option": "weights",
+    "zones": [
+      "board",
+      "tray"
+    ]
+  }
+}

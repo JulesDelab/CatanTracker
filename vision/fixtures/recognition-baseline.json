@@ -1,0 +1,124 @@
+{
+  "standalone": {
+    "evidence": "fc1ecfed23fd8ada3d453f165c08f1f1bdf82ad648d108c862a44649a76601c5",
+    "comparison": {
+      "roads": {
+        "matches": 8,
+        "reviewed": 12,
+        "extra": 0
+      },
+      "buildings": {
+        "matches": 11,
+        "reviewed": 11,
+        "extra": 0
+      },
+      "robber_tile": "T35"
+    }
+  },
+  "automatic-legacy": {
+    "evidence": "275268710dc60eeba811392b836d9ce9c5b51555c13415692b8062ee8f9e6488",
+    "comparison": {
+      "roads": {
+        "matches": 8,
+        "reviewed": 12,
+        "extra": 1
+      },
+      "buildings": {
+        "matches": 11,
+        "reviewed": 11,
+        "extra": 0
+      },
+      "robber_tile": "T35"
+    }
+  },
+  "calibrated-legacy": {
+    "evidence": "4720a0238f680aa1e78114516d8ee2a799333886d44f7ae879ef21c4839b05db",
+    "comparison": {
+      "roads": {
+        "matches": 9,
+        "reviewed": 12,
+        "extra": 0
+      },
+      "buildings": {
+        "matches": 11,
+        "reviewed": 11,
+        "extra": 1
+      },
+      "robber_tile": "T35"
+    }
+  },
+  "game": [
+    {
+      "stage": "opening",
+      "issue": null,
+      "evidence": "7ee8823657908f7871d3348684b8a6ec58f2c8f64c56b6fb851902c158ec2ea6",
+      "robber": null
+    },
+    {
+      "stage": "gameplay",
+      "issue": null,
+      "evidence": "58437eb9e0245c2f5bb5ebe6c5806c1403d4cb7e7607a3d8a57079d890562bac",
+      "robber": "T51"
+    },
+    {
+      "stage": "gameplay",
+      "issue": null,
+      "evidence": "01d4a820faaf8832ca02a28aad68a194f55d0abe453edcf95aeaf2a137ef036e",
+      "robber": "T12"
+    },
+    {
+      "stage": "gameplay",
+      "issue": null,
+      "evidence": "26fb04de765a4447884c9d14fe309d68588f30804c1ffda0a97d51febc404ca0",
+      "robber": "T23"
+    }
+  ],
+  "filters": {
+    "none": [
+      "a4aca5049d347d95913f465bd92773297462dcf077fefb8b2b847aa3e117aefa",
+      0.0
+    ],
+    "gaussian": [
+      "a4aca5049d347d95913f465bd92773297462dcf077fefb8b2b847aa3e117aefa",
+      0.0
+    ],
+    "median": [
+      "a4aca5049d347d95913f465bd92773297462dcf077fefb8b2b847aa3e117aefa",
+      0.0
+    ],
+    "bilateral": [
+      "a4aca5049d347d95913f465bd92773297462dcf077fefb8b2b847aa3e117aefa",
+      0.0
+    ]
+  },
+  "detector": {
+    "result": "42c338653905b6716d677155b90c34a8390fda4e94f276aa3649717ffa5f66e3",
+    "zones_passed": {
+      "board": [
+        10,
+        10,
+        190,
+        190
+      ]
+    }
+  },
+  "snapshot-default": {
+    "exit": 0,
+    "stdout": "hex_layout_read\nGame snapshot automatic_snapshot\nPlayer colors awaiting_opening\nHex layout aligned (19 of 19 terrain tiles recognized)\nReport: <output>\\snapshot.json\nOverlay: <output>\\snapshot.html\n",
+    "stderr": "",
+    "overlay": "e1605b3c9954a65f26166e22310124a505f8eb20b7c21c5b1af0617a63c0551e",
+    "report_sha256": "35fdefde0c62d724f505cc99342ca6084bf1b0db2eeb8f70601e88fd8008a20e"
+  },
+  "snapshot-calibrated": {
+    "exit": 0,
+    "stdout": "board_located\nBoard bounds [676, 149, 1015, 466]\nGame snapshot reviewed_snapshot\nPlayer colors legacy\nReport: <output>\\snapshot.json\nOverlay: <output>\\snapshot.html\n",
+    "stderr": "",
+    "overlay": "c6b8443d308855bdfb500b92e80d2ce7b59bcc946587701e600400c50d3ee461",
+    "report_sha256": "9aa2dc89d439c3507fa6ec98af9d86b783dc416a6409483d0fd883c9a36e4f3d"
+  },
+  "snapshot-invalid": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "Error: A snapshot review requires a board calibration\n"
+  }
+}

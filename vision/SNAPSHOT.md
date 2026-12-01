@@ -32,7 +32,7 @@ python vision/snapshot.py --image frame.png --board 50 40 880 690 --tray 920 240
 
 Open the sibling HTML report for crop outlines and a frame-bounds check. Its JSON leaves object detections unset.
 
-Add `--weights PATH_TO_CATAN_CHECKPOINT.pt` to run the lab's local detector. It requires an existing Ultralytics, PyTorch and OpenCV runtime and a checkpoint with the [Catan class mapping](lab/ANNOTATION.md). The command loads the model once and runs it on each native crop with the appropriate classes. Both outputs show boxes in full-frame coordinates with their unreviewed class and score. CPU is the default. Use `--device 0` on a compatible CUDA runtime.
+Add `--weights PATH_TO_CATAN_CHECKPOINT.pt` to run the lab's local detector. It requires an existing Ultralytics, PyTorch and OpenCV runtime and a checkpoint with the [Catan class mapping](dataset/ANNOTATION.md). The command loads the model once and runs it on each native crop with the appropriate classes. Both outputs show boxes in full-frame coordinates with their unreviewed class and score. CPU is the default. Use `--device 0` on a compatible CUDA runtime.
 
 Compare the overlay with the physical scene. Count correct, missed and wrong objects. Check if a person can read the pips and number tokens and distinguish pieces from the original pixels. Box localization comes first. Stable tile, edge and intersection IDs, terrain, player colors, printed values and throw timing need additional readers or calibration.
 

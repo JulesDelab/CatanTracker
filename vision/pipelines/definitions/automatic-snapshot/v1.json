@@ -1,0 +1,30 @@
+{
+  "id": "automatic-snapshot",
+  "version": 1,
+  "name": "Automatic Snapshot",
+  "reader": "snapshot.read_snapshot",
+  "stages": [
+    "locate_regions",
+    "align_layout",
+    "zone_detector",
+    "read_pieces"
+  ],
+  "options": {
+    "locate_board": false,
+    "locate_tray": false,
+    "read_pieces": false,
+    "read_hexes": false,
+    "legacy_piece_colors": false,
+    "size": 640,
+    "device": "cpu",
+    "confidence": 0.25
+  },
+  "required_inputs": [],
+  "model_binding": {
+    "option": "weights",
+    "zones": [
+      "board",
+      "tray"
+    ]
+  }
+}

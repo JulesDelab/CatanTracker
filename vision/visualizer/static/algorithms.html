@@ -3,22 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Experiment with Gaussian, median, and bilateral filters and color masks on local Catan board images.">
-  <title>Filter Playground · Catan Vision Lab</title>
+  <title>Algorithms · Catan Vision</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body>
-  <main>
-    <header class="masthead">
-      <div>
-        <div class="lab-name"><span class="lab-mark" aria-hidden="true"></span>Catan Vision Lab</div>
-        <h1>Filter Playground</h1>
-        <p>Compare filtered photos and masks side by side.</p>
-      </div>
-      <div class="runtime" id="runtime"><span aria-hidden="true"></span>OpenCV on localhost</div>
-    </header>
-
+<body data-page="algorithms">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Image Processing</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Algorithms</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header"><div><h1>Algorithms</h1><p>Inspect recognition evidence and save versions of supported approaches.</p></div></div>
+        <form id="pipeline-form" class="form-grid">
+          <div class="fields">
+            <label>Saved pipeline <select id="pipeline"></select></label>
+            <label>Approach name <input id="pipeline-name" maxlength="100" required></label>
+            <label>Pipeline ID <input id="pipeline-id" pattern="[a-z0-9][a-z0-9-]{0,63}" maxlength="64" required></label>
+            <label id="binding-field" hidden>Checkpoint binding <select id="binding"></select></label>
+            <button type="submit" class="primary">Save version or duplicate</button>
+          </div>
+          <div id="pipeline-editor" class="fields"></div>
+          <p id="pipeline-info" class="muted"></p>
+        </form>
+      </section>
+      <section class="panel work-panel">
+        <div class="fields"><label>Recognition result <select id="run-list"></select></label></div>
+        <p id="result-info" class="muted"></p>
+        <details id="result-details" hidden><summary>Run provenance and raw evidence</summary><pre id="result-json"></pre></details>
+      </section>
+      <div id="viewer" class="results"></div>
+      <section class="panel work-panel filters" id="experimental-filters">
+        <div class="section-header"><div><h2>Experimental filters</h2><p>Choose separate source and reference images to compare pixels and masks.</p></div>
+          <span id="runtime" class="muted"><span></span>OpenCV on localhost</span></div>
+        <form id="filter-form" class="fields">
+          <label>Saved experiment <select id="filter-settings"></select></label>
+          <label>Experiment name <input id="filter-name" maxlength="100" required></label>
+          <button type="submit">Save filter settings</button>
+        </form>
     <section class="source-bar" aria-label="Image inputs">
       <div class="image-input">
         <label class="field">
@@ -50,7 +81,7 @@
       <button type="button" id="reset" class="subtle">Reset settings</button>
     </section>
 
-    <div class="workspace">
+    <div class="filter-grid">
       <aside class="controls" aria-label="Filter controls">
         <section class="tool">
           <h2>Filter</h2>
@@ -122,8 +153,8 @@
 
       <section class="viewer" aria-label="Image previews">
         <div class="viewport-status">
-          <div id="notice" role="status" aria-live="polite">Loading preview…</div>
-          <div id="dimensions"></div>
+          <div id="filter-notice" role="status" aria-live="polite">Loading preview…</div>
+          <div id="filter-dimensions"></div>
         </div>
         <div class="previews">
           <figure class="preview">
@@ -155,6 +186,8 @@
             <div class="image-area mono"><img id="mask" alt="Binary mask showing matched pixels in white" hidden></div>
           </figure>
         </div>
+      </section>
+    </div>
       </section>
     </div>
   </main>

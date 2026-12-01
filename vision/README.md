@@ -25,7 +25,7 @@ Use clean overhead board footage to check the board portions of tasks 1–3. Che
 
 Start with the existing readers. Hand-check tile readings and piece type, color, and location on selected frames, including placements, upgrades, or robber changes where the clip shows them. Score correct, incorrect, and unknown readings separately. Record which terrain and number values came from the calibration and which were read from the image.
 
-The championship baseline found 9 of 12 reviewed roads and all 11 reviewed building locations, with one extra building candidate in the reviewed midgame frame. It used supplied terrain and number values. Use the same reviewed evaluation frames when comparing a learned method with an existing reader. Split footage by physical game before sampling frames for training and evaluation. See the [championship comparison](fixtures/championship-2025/README.md#read-the-game-state) and [labeling guide](lab/ANNOTATION.md).
+The championship baseline found 9 of 12 reviewed roads and all 11 reviewed building locations, with one extra building candidate in the reviewed midgame frame. It used supplied terrain and number values. Use the same reviewed evaluation frames when comparing a learned method with an existing reader. Split footage by physical game before sampling frames for training and evaluation. See the [championship comparison](fixtures/championship-2025/README.md#read-the-game-state) and [labeling guide](dataset/ANNOTATION.md).
 
 ## First implementation from one camera
 
@@ -56,7 +56,7 @@ If color and shape are unreliable in the tabletop trial, compare printed corner 
 
 ### When to use a model
 
-Test YOLO26n first where the board readers need help locating or identifying visible pieces. Compare a conditional second pass with running the detector on every clear candidate frame for that task. Measure model calls, latency, and missed and incorrect readings, including cases where the first pass accepted an incorrect result. Evaluate tile values and later dice values on their own crops. The existing lab experiment uses a seven-class localization checkpoint format. See the [annotation contract](lab/ANNOTATION.md).
+Test YOLO26n first where the board readers need help locating or identifying visible pieces. Compare a conditional second pass with running the detector on every clear candidate frame for that task. Measure model calls, latency, and missed and incorrect readings, including cases where the first pass accepted an incorrect result. Evaluate tile values and later dice values on their own crops. The existing lab experiment uses a seven-class localization checkpoint format. See the [annotation contract](dataset/ANNOTATION.md).
 
 ## Prototype status
 
@@ -71,26 +71,30 @@ The [still-image tools](SNAPSHOT.md) and [browser inspector](visualizer/README.m
 | [`board/layout/`](board/layout/) | Align a board crop and read terrain colors. Resolve and lock the pregame number layout from setup frames. |
 | [`board/pieces/`](board/pieces/) | Read roads, settlements, cities, and the robber on the calibrated board. |
 | [`reporting/`](reporting/) | Render frame overlays and write versioned JSON and generated replay outputs. |
-| [`visualizer/`](visualizer/README.md) | Upload a still to locate the board and read terrain automatically. Open the piece diagnostics with a matching calibration. |
-| [`lab/`](lab/README.md) | Run dataset, training, and detector experiments locally. |
-| [`tests/`](tests/) | Verify the board, frame, and reporting tools. The lab keeps its own tests. |
+| [`pipelines/`](pipelines/README.md) | Run versioned approaches from Python on image bytes. |
+| [`dataset/`](dataset/README.md) | Catalog sources and frames, review model-specific labels, and export verified datasets. |
+| [`models/`](models/README.md) | Keep one image copy for model development and independent assets for each proposed detector. |
+| [`training/`](training/README.md) | Sample local footage, infer, benchmark, train, and validate. |
+| [`experiments/filters/`](experiments/filters/) | Run experimental color and change masks with OpenCV. |
+| [`visualizer/`](visualizer/README.md) | Inspect images and recordings, save approaches, and curate model datasets from one local site. |
+| [`tests/`](tests/) | Verify recognition, the saved approaches, and the catalog and trainer boundary. |
 | [`fixtures/`](fixtures/) | Versioned test and demo images with their calibration and review files. |
 | `samples/` | Local replay collections and ad hoc captures. Git ignores this directory. |
 | `runs/` | Generated reports and replay outputs. |
 
-The [single-frame guide](SNAPSHOT.md) documents the `snapshot.py`, `setup_board.py`, and `refresh_championship.py` commands. Run the vision tests from the project root with a Python environment that includes Pillow and NumPy. The lab tests use standard Python.
+The [single-frame guide](SNAPSHOT.md) documents the `snapshot.py`, `setup_board.py`, and `refresh_championship.py` commands. Run from the project root with the existing Pillow, NumPy, and OpenCV environment.
 
 ```powershell
-$visionPython = "$env:USERPROFILE/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"
+$visionPython = ".\vision\lab\.venv\Scripts\python.exe"
 & $visionPython -B -m unittest discover -s vision/tests -t . -v
-python -B -m unittest discover -s vision/lab -p test_lab.py -v
+& $visionPython -B -m vision.tests.recognition_baseline --check
 ```
 
 ## Active YOLO experiment
 
 November 16, 2026: the user selected a lightweight-YOLO experiment using suitable YouTube footage for a general dataset, followed later by setup-specific images for fine-tuning. The user subsequently instructed **do everything except download**. Do not acquire packages, weights or footage under that instruction.
 
-The [vision lab](lab/README.md) contains a local SQLite catalog, source-level split protection, review and label import, versioned exports, and local sampling, inference, benchmark, training, and validation commands. Start with YOLO26n and compare YOLO11n or YOLOv8n if the measured results warrant it. The lab has run a CPU smoke test with randomly initialized YOLO26n. The catalog contains two candidate references and no registered media or labels. Catan accuracy and deployment latency still need to be measured with trained weights. Three [championship stills](fixtures/championship-2025/README.md) are available for the board-only preview.
+The [SQLite dataset catalog](dataset/README.md) protects game-level splits and stores a separate review history for each model. The [offline training commands](training/README.md) sample, infer, benchmark, train and validate using local files. Start with YOLO26n and compare YOLO11n or YOLOv8n if the measured results warrant it. The lab has run a CPU smoke test with randomly initialized YOLO26n. The catalog contains two candidate references and no registered media or labels. Catan accuracy and deployment latency still need to be measured with trained weights. Three [championship stills](fixtures/championship-2025/README.md) are available for the board-only preview.
 
 ## Reference footage and dataset preparation
 

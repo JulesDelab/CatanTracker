@@ -1,4 +1,13 @@
 /runs/
 /samples/
-/.test-*/
+/.test-*
+/dataset/data/
+/models/images/
+/models/*/labels/
+/models/*/predictions/
+/models/*/weights/
+/models/*/exports/
+/training/.ultralytics/
+/training/runs/
+/training/requirements-resolved.txt
 __pycache__/
