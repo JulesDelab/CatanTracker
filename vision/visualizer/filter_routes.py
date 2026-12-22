@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from ..frame.images import MAX_BYTES
 from ..reporting.artifacts import atomic_write, write_json
-from .studio import FIXTURES, valid_id
+from .studio import valid_id
 
 
 @lru_cache(maxsize=8)
@@ -19,8 +19,6 @@ def filter_photo(data):
 
 
 def load_photo(studio, photo_id):
-    if photo_id in FIXTURES:
-        return filter_photo(FIXTURES[photo_id][0].read_bytes())
     valid_id(photo_id)
     path = studio.folder / "filter-inputs" / photo_id
     return filter_photo(path.read_bytes() if path.is_file() else studio.source(photo_id))
@@ -36,9 +34,8 @@ def filter_options(studio):
 
     paths = sorted((studio.folder / "filter-inputs").glob("*.json"))
     uploads = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
-    samples = [{"id": key, "name": name} for key, (path, name) in FIXTURES.items() if path.is_file()]
     runs = [{"id": item["id"], "name": item["name"]} for item in studio.state()["attempts"]]
-    return {"samples": samples + uploads + runs, "maxBytes": MAX_BYTES, "opencv": cv2.__version__,
+    return {"samples": uploads + runs, "maxBytes": MAX_BYTES, "opencv": cv2.__version__,
             "settings": settings_list(studio)}
 
 

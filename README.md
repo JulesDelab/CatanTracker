@@ -2,9 +2,7 @@
 
 This plan coordinates the four workstreams, their handoffs, and the first tabletop trial. See [AGENTS.md](AGENTS.md) for workspace instructions.
 
-**Current work.** Find the board and red dice tray in one overhead frame using color and shape. The board crop reader fits the 19-hex grid and identifies terrain from tile colors. It matched the reviewed terrain on two physical championship boards. Check the crop boxes and terrain readings during the tabletop trial. See the [vision plan](vision/README.md#first-implementation-from-one-camera).
-
-The Vision Inspector lets you set up player colors from two photos in the browser. It uses an empty-board reference and a clear view of the completed opening, then keeps the measured colors for optional gameplay photos. Unsupported colors stay unknown. See the [browser setup](vision/visualizer/README.md#inspect-a-games-player-colors).
+**Current work** — Use the [vision visualizer](vision/README.md) to check board photos and replay recordings against a shared Setup grid. Follow the [fresh recording checklist](vision/PLAN.md#fresh-recording-acceptance) before integrating the readers with live capture. The [vision plan](vision/PLAN.md) covers model comparisons, dice recognition and acceptance criteria.
 
 ## Purpose and interaction requirement
 
@@ -28,7 +26,7 @@ Build a companion that observes a normal physical Catan game and automatically p
 
 There is enough information to begin the prototype. The important remaining unknown is whether the existing camera resolves the needed dice, terrain numbers and colored piece types in one full-board view. Treat that as a capture experiment, not another product-scope decision. Mounting and lighting can be adjusted during that trial.
 
-Validate the luck calculations against known fixtures while preparing an initial vision dataset from suitable local footage. Use development recordings from the actual Logitech setup to measure transfer and camera limits before deciding on upgrades. See the [existing-footage dataset strategy](vision/README.md).
+Validate the luck calculations against known fixtures while preparing an initial vision dataset from suitable local footage. Use development recordings from the actual Logitech setup to measure transfer and camera limits before deciding on upgrades. See the [existing-footage dataset strategy](vision/PLAN.md#reference-footage-and-dataset-preparation).
 
 ## Readiness to begin
 
@@ -64,7 +62,7 @@ Automation coverage, correctness, and player effort must be measured together. N
 | Backend | Observations, interpreted events, uncertainty, history, corrections, game logic and statistics | [Backend](backend/README.md) |
 | Frontend | Pre-game setup, passive status, player/color luck comparison, additional statistics and optional review | [Frontend](frontend/README.md) |
 | Hardware / electrical | Cameras, compute, lighting, mounting, power, optional sensors and packaging | [Hardware / electrical](hardware/README.md) |
-| Vision | Continuous observation, event detection, dice and board recognition, evidence and confidence | [Vision](vision/README.md) |
+| Vision | Continuous observation, event detection, dice and board recognition, evidence and confidence | [Visualizer](vision/README.md) and [plan](vision/PLAN.md) |
 
 Vision reports board and dice observations from two regions of the same camera frame. The board observations identify hexes, printed numbers, pieces, and the robber at stable locations. The dice observations include each readable face value and evidence of a distinct throw. Backend game logic interprets those observations. Hardware and vision need repeated joint experiments because framing and lighting affect recognition.
 

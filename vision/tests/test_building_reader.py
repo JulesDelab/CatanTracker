@@ -9,8 +9,6 @@ from vision.board.pieces.buildings import (
 )
 from vision.board.pieces.reader import legacy_piece_masks
 from vision.board.pixels import image_pixels
-from vision.board.snapshot import read_board
-from vision.frame.locator import locate_board
 from vision.reporting.artifacts import scratch_directory
 
 
@@ -29,26 +27,19 @@ class DetectorTypeTests(unittest.TestCase):
         self.assertEqual(detector_types([*detections, self.box("settlement", 20)], self.vertices, 64),
                          {"V02": "settlement"})
 
-    @unittest.skipUnless(find_spec("PIL") and find_spec("numpy"), "Pillow and NumPy are required")
-    def test_object_evidence_reaches_board_snapshot_but_review_has_priority(self):
-        fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "championship-2025"
-        data = (fixtures / "full-01h16m23s.jpg").read_bytes()
-        bounds = locate_board(data)[1]
-        calibration = fixtures / "board-calibration.json"
-        baseline = read_board(data, bounds, calibration, legacy_piece_colors=True)
-        box_types = []
-        for piece, kind in zip(baseline["buildings"], ("city", "settlement")):
-            x, y = piece["frame_xy"]
-            # Simulated detector output exercises routing without labeling the broadcast.
-            box_types.append({"class": kind, "confidence": .9, "frame_xyxy": [x-5, y-5, x+5, y+5]})
-        result = read_board(data, bounds, calibration, building_detections=box_types, legacy_piece_colors=True)
-        self.assertEqual([piece["type"] for piece in result["buildings"][:2]], ["city", "settlement"])
-        self.assertEqual(result["buildings"][0]["type_evidence"], ["object_detector"])
-        self.assertTrue(all(piece["type"] is None for piece in result["buildings"][2:]))
-        reviewed = read_board(data, bounds, calibration, fixtures / "mid-review.json",
-                              building_detections=box_types, legacy_piece_colors=True)
-        self.assertEqual(reviewed["automatic_observations"]["buildings"][0]["type"], "city")
-        self.assertTrue(all(piece["type"] is None for piece in reviewed["buildings"]))
+
+    def test_projected_detector_evidence_reaches_piece_snapshot(self):
+        import numpy as np
+
+        from vision.board.snapshot import piece_snapshot
+
+        image = np.zeros((96, 96, 3), dtype=np.int16)
+        mask = np.zeros(image.shape[:2], dtype=bool)
+        mask[14:27, 14:27] = True
+        board = piece_snapshot(image, [], [], self.vertices, {}, 64, masks={"blue": mask},
+                               building_detections=[self.box("city", 20)], robber={"status": "unknown"})
+        self.assertEqual([(piece["vertex_id"], piece["type"], piece["type_evidence"])
+                          for piece in board["buildings"]], [("V01", "city", ["object_detector"])])
 
 
 @unittest.skipUnless(find_spec("PIL") and find_spec("numpy"), "Pillow and NumPy are required")

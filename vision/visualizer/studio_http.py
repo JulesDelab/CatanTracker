@@ -1,15 +1,14 @@
 """HTTP adapters for the local development workflows."""
 
 import json
+import re
 import sqlite3
 from urllib.parse import parse_qsl
 
-from ..board.pieces.palette import save_palette
-from ..frame.images import MAX_BYTES
-from ..pipelines.runner import load_definition, save_definition
+from ..pipelines.runner import load_definition, require_executable, save_definition
 from .dataset_routes import dataset_get, dataset_post
 from .filter_routes import filter_options, filter_preview, process_filter, save_filter, upload_filter
-from .studio import CHAMPIONSHIP, FIXTURES, image_mime
+from .studio import image_mime
 
 
 REQUEST_ERRORS = (KeyError, TypeError, OSError, ValueError, RuntimeError, ImportError, sqlite3.Error)
@@ -23,8 +22,13 @@ class StudioHTTP:
             query = dict(parse_qsl(url.query, max_num_fields=8))
             if path == "/api/studio":
                 response = studio.state()
+            elif path == "/api/studio/batch":
+                response = studio.batch_status()
+            elif path == "/api/studio/pipelines":
+                response = {"items": studio.pipelines()}
             elif path == "/api/studio/result":
-                response = studio.result(query["id"])
+                saved = studio.result(query["id"])
+                response = {**saved, "availability": studio.result_status(saved["summary"], saved["request"])}
             elif path == "/api/studio/image":
                 source = studio.root_for(query["id"])
                 if mask := query.get("mask"):
@@ -34,8 +38,11 @@ class StudioHTTP:
                 else:
                     image = studio.source(query["id"])
                 return self.send_data(200, image_mime(image), image)
-            elif path == "/api/studio/fixture":
-                image = FIXTURES[query["id"]][0].read_bytes()
+            elif path == "/api/studio/setup-image":
+                digest = query["sha256"]
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError("Unknown Board Setup image.")
+                image = (studio.folder / "references" / digest).read_bytes()
                 return self.send_data(200, image_mime(image), image)
             elif path == "/api/studio/video/frame":
                 with studio.recording(query["recording"]) as recording:
@@ -44,6 +51,8 @@ class StudioHTTP:
                     response = frame.metadata()
                 else:
                     return self.send_data(200, "image/png", frame.image)
+            elif path == "/api/studio/video/replay":
+                response = studio.replay_status(query["recording"], query.get("after"))
             elif path.startswith("/api/dataset"):
                 response = dataset_get(self.server, path.removeprefix("/api/dataset"), query)
                 if isinstance(response, bytes):
@@ -73,55 +82,28 @@ class StudioHTTP:
 
     def studio_frame_options(self, request):
         pipeline = load_definition(request["pipeline"], self.server.studio.definitions_root)
+        require_executable(pipeline)
         opts = {}
-        if "weights" in request:
+        uses_weights = pipeline["reader"] != "game.Game.inspect" or request.get("phase") not in {"setup", "start"}
+        if uses_weights and "weights" in request:
             opts["weights"] = self.get_weights(request["weights"])
-        elif checkpoint := (pipeline.get("model_binding") or {}).get("checkpoint"):
+        elif uses_weights and (checkpoint := (pipeline.get("model_binding") or {}).get("checkpoint")):
             if not any(str(path) == checkpoint for path in self.server.weights.values()):
                 raise ValueError("Launch the local server with the saved checkpoint or select Off for this run.")
-        calibration_id = request.get("calibration")
-        if calibration_id:
-            calibration = self.server.calibrations.get(calibration_id)
-            if calibration is None:
-                raise ValueError("The selected calibration is unavailable.")
-            opts["calibration"] = calibration
-        if pipeline["reader"] == "photo.inspect":
-            opts.update(review_path=CHAMPIONSHIP / "mid-review.json",
-                        number_templates=self.server.number_templates)
-        elif pipeline["reader"] == "game.Game.inspect":
+        if pipeline["reader"] in {"photo.inspect", "game.Game.inspect"}:
             opts["number_templates"] = self.server.number_templates
-        elif "calibration" in pipeline["required_inputs"] and calibration_id is None:
-            raise ValueError("Choose the locked calibration to use.")
-        if opts.get("calibration") is not None and opts["calibration"] == self.server.opening_calibration:
-            if pipeline["reader"] == "photo.inspect" and pipeline["options"].get("region") != "full":
-                opts.update(region="manual", manual_board=self.server.opening_bounds)
-            if self.server.player_palette is None and self.server.players is not None:
-                key = "opening_players" if pipeline["reader"] == "photo.inspect" else "learn_player_colors"
-                opts[key] = self.server.players
+        if pipeline["reader"] == "game.Game.inspect" and "orientation" in request:
+            opts["orientation"] = int(request["orientation"])
         return opts
 
-    def studio_context(self, opts):
-        if opts.get("calibration") is not None and opts["calibration"] == self.server.opening_calibration:
-            return self.server.player_palette
-        return None
-
     def inspect_studio_image(self, studio, image, data):
-        opts = self.studio_frame_options(data)
-        payload = studio.inspect_image(image, data, opts, self.studio_context(opts))
-        if opts.get("opening_players") or opts.get("learn_player_colors"):
-            result = payload["result"]
-            board = result.get("board") or result.get("board_snapshot") or {}
-            if learned := board.get("player_palette"):
-                if self.server.palette_path is not None:
-                    save_palette(self.server.palette_path, learned)
-                self.server.player_palette = learned
-        return payload
+        return studio.inspect_image(image, data, self.studio_frame_options(data))
 
     def studio_post(self, url):
         studio = self.server.studio
         path = url.path
         try:
-            if path in {"/api/studio/image", "/api/filters/upload"}:
+            if path in {"/api/studio/image", "/api/filters/upload", "/api/dataset/upload"}:
                 image = self.read_upload()
                 data = dict(parse_qsl(url.query, max_num_fields=8))
             else:
@@ -146,14 +128,26 @@ class StudioHTTP:
     def studio_action(self, studio, path, image, data):
         if path == "/api/studio/image":
             return self.inspect_studio_image(studio, image, data)
+        if path == "/api/studio/compare":
+            return studio.compare(data)
         if path == "/api/studio/batch":
             if data["action"] == "reset":
                 studio.reset(data["players"])
                 return studio.state()
             if data["action"] == "accept":
                 return studio.accept(data["id"])
+            if data["action"] == "orient":
+                saved = studio.result(data["id"])
+                summary, layout = saved["summary"], saved["result"].get("hex_layout") or {}
+                if (summary["phase"] != "setup" or summary["batch"] != studio.batch_id
+                        or not layout.get("alternate_orientation_available")):
+                    raise ValueError("Choose a current Board Setup with an alternate orientation.")
+                request = {**saved["request"], "orientation": 1 - layout["orientation"]}
+                return self.inspect_studio_image(studio, studio.source(data["id"]), request)
             if data["action"] == "replay":
                 saved = studio.result(data["id"])
+                if not studio.result_status(saved["summary"], saved["request"])["replayable"]:
+                    raise ValueError("This historical result cannot be replayed. Choose a source and a current pipeline.")
                 request = saved["request"]
                 if saved["summary"]["workflow"] != "image" or request is None:
                     raise ValueError("Select an image processing attempt to replay.")
@@ -166,11 +160,19 @@ class StudioHTTP:
                                    data["name"], data["options"], **options)
         if path == "/api/studio/video/open":
             return studio.open_recording(data["path"], data["offset"])
+        if path == "/api/studio/video/replay":
+            return studio.replay_video(data, self.studio_frame_options(data))
+        if path == "/api/studio/video/stop":
+            return studio.stop_replay(data["recording"])
+        if path == "/api/studio/video/mark":
+            return studio.mark_video(data, self.studio_frame_options(data))
+        if path == "/api/studio/video/accept":
+            return studio.accept_video(data)
         if path == "/api/studio/video/run":
             opts = self.studio_frame_options(data)
-            return studio.inspect_video(data, opts, self.studio_context(opts))
+            return studio.inspect_video(data, opts)
         if path.startswith("/api/dataset"):
-            return dataset_post(self.server, path.removeprefix("/api/dataset"), data)
+            return dataset_post(self.server, path.removeprefix("/api/dataset"), data, image=image)
         if path == "/api/filters/upload":
             return upload_filter(studio, image, data.get("name", "Uploaded photo"))
         if path == "/api/filters/process":

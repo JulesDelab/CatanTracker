@@ -84,7 +84,7 @@ def board_water_bounds(water, land):
         interior = enclosed_pixels(water.crop(bounds))
         interior_area = interior.histogram()[255]
         # Keep the crop tight enough that the tiles occupy much of its area.
-        if interior_area <= best_interior or interior_area < box_area * 0.42:
+        if interior_area <= best_interior or interior_area < box_area * 0.40:
             continue
         land_area = ImageChops.multiply(interior, land.crop(bounds)).histogram()[255]
         if land_area >= interior_area * 0.30:

@@ -1,4 +1,4 @@
-import {drawMap, drawPhoto} from "./canvas.js";
+import {drawMap, drawPhoto, drawTopDown, resourceName} from "./canvas.js";
 import {byId, node} from "./client.js";
 
 byId("viewer").innerHTML = `      <div class="stage-tabs" id="stage-tabs" role="group" aria-label="Vision pipeline stages">
@@ -6,7 +6,7 @@ byId("viewer").innerHTML = `      <div class="stage-tabs" id="stage-tabs" role="
         <button type="button" data-stage="layout" aria-pressed="true">Read hex layout</button>
         <button type="button" data-stage="pieces" aria-pressed="false">Read pieces</button>
       </div>
-      <div class="comparison">
+      <div id="frame-comparison" class="comparison">
         <section class="panel image-panel" aria-labelledby="original-title">
           <div class="panel-heading">
             <h2 id="original-title">Input image</h2>
@@ -25,12 +25,13 @@ byId("viewer").innerHTML = `      <div class="stage-tabs" id="stage-tabs" role="
             <span class="image-meta" id="dimensions"></span>
           </div>
         </section>
-        <section class="panel image-panel" aria-labelledby="result-title">
+        <section class="panel image-panel" id="inspection-result" aria-labelledby="result-title">
           <div class="panel-heading">
             <h2 id="result-title">Hex layout</h2>
             <div class="toggle" id="view-controls" hidden>
               <button type="button" data-view="map" aria-pressed="true">Map</button>
               <button type="button" data-view="overlay" aria-pressed="false">Overlay</button>
+              <button type="button" data-view="rectified" hidden aria-pressed="false">Top-down</button>
             </div>
           </div>
           <div class="image-well result-well">
@@ -45,13 +46,13 @@ byId("viewer").innerHTML = `      <div class="stage-tabs" id="stage-tabs" role="
               </label>
             </div>
             <p id="map-legend" class="map-legend" hidden>
-              🌾 Fields · 🌲 Forest · 🐑 Pasture · 🧱 Hills · 🏔️ Mountains · 🏜️ Desert
+              🌾 Wheat · 🌲 Wood · 🐑 Sheep · 🧱 Brick · ⛏️ Ore
             </p>
           </div>
         </section>
       </div>
 
-      <section class="panel stages" aria-labelledby="stages-title">
+      <section class="panel stages" id="inspection-diagnostics" aria-labelledby="stages-title">
         <div class="panel-heading stages-heading">
           <h2 id="stages-title">Tile readings</h2>
         </div>
@@ -61,7 +62,7 @@ byId("viewer").innerHTML = `      <div class="stage-tabs" id="stage-tabs" role="
       </section>
 `;
 const showTileValues = byId("show-tile-values");
-const original = byId("original");
+let original = byId("original");
 const inputCrop = byId("input-crop");
 const inputViewControls = byId("input-view-controls");
 const inputViewButtons = inputViewControls.querySelectorAll("button");
@@ -70,24 +71,55 @@ const stageTabs = byId("stage-tabs");
 const stageContent = byId("stage-content");
 const viewControls = byId("view-controls");
 
-let frame, result;
+let frame, result, replaying;
 let selectedStage = "layout";
 let inputView = "full";
 let boardView = "map";
 let revision = 0;
 
-export async function showFrame(url, name, display) {
+export function clearFrame() {
+  ++revision;
+  byId("viewer").hidden = true;
+  frame = result = replaying = undefined;
+  original.removeAttribute("src");
+  inputCrop.width = resultCanvas.width = 0;
+  byId("input-placeholder").hidden = false;
+  byId("image-caption").textContent = "";
+  byId("dimensions").textContent = "";
+  inputView = "full";
+  boardView = "map";
+  selectStage("layout");
+}
+
+export async function showFrame(url, name, display, setupPreview = false, liveReplay = false) {
   const request = ++revision;
+  const sameStage = liveReplay && replaying && Boolean(display?.board) === Boolean(result?.board)
+    && result?.board?.status === display?.board?.status;
   const image = new Image();
   image.src = url;
-  await image.decode();
+  const rectified = display?.top_down ? new Image() : null;
+  if (rectified) rectified.src = display.top_down;
+  try {
+    await Promise.all([image.decode(), rectified?.decode().catch(() => {})]);
+  } catch (error) {
+    if (request === revision) throw error;
+    return;
+  }
   if (request !== revision) return;
-  frame = {image};
+  frame = {image, rectified: rectified?.naturalWidth ? rectified : null};
   result = display;
-  original.src = url;
+  replaying = liveReplay;
+  byId("viewer").hidden = false;
+  for (const id of ["stage-tabs", "inspection-result", "inspection-diagnostics"]) byId(id).hidden = !display;
+  byId("frame-comparison").classList.toggle("preview-only", !display);
+  image.id = original.id;
+  image.alt = original.alt;
+  original.replaceWith(image);
+  original = image;
   byId("input-placeholder").hidden = true;
   byId("image-caption").textContent = name;
-  selectStage(display?.board?.tiles?.length ? "pieces" : display?.hex_layout ? "layout" : "regions");
+  if (!sameStage) boardView = frame.rectified ? "rectified" : setupPreview ? "overlay" : "map";
+  selectStage(sameStage ? selectedStage : frame.rectified ? "layout" : display?.board ? "pieces" : display?.hex_layout ? "layout" : "regions");
 }
 
 function renderInspection() {
@@ -123,15 +155,21 @@ function renderResult() {
   const regions = selectedStage === "regions";
   const pieces = selectedStage === "pieces";
   const terrain = result?.hex_layout;
-  const state = pieces ? result?.board : terrain;
+  const canRectify = selectedStage === "layout" && frame?.rectified && terrain?.grid_to_top_down;
+  viewControls.querySelector('[data-view="rectified"]').hidden = !canRectify;
+  if (!canRectify && boardView === "rectified") boardView = "overlay";
+  const unavailable = result?.board?.status === "alignment_unavailable";
+  const last = unavailable && pieces ? result.last_accepted_board : null;
+  const tracked = replaying && pieces && boardView === "map" ? result?.last_accepted_board : null;
+  const state = pieces ? last || tracked || result?.board : terrain;
   const aligned = Boolean(state?.tiles?.length) && !regions;
-  const mapVisible = aligned && boardView === "map";
+  const mapVisible = aligned && (last || boardView === "map");
   const boxes = result?.detector?.zones?.board?.detections;
   const canDraw = regions ? Boolean(zones.board || zones.tray) : aligned || (pieces && Boolean(boxes));
   const placeholder = byId("result-placeholder");
   const caption = byId("result-caption");
   byId("result-title").textContent = {regions: "Board region", layout: "Hex layout", pieces: "Piece candidates"}[selectedStage];
-  viewControls.hidden = !aligned;
+  viewControls.hidden = !aligned || Boolean(last);
   byId("map-value-control").hidden = !mapVisible;
   byId("map-legend").hidden = !mapVisible;
   for (const button of viewControls.querySelectorAll("button")) {
@@ -139,7 +177,7 @@ function renderResult() {
   }
   resultCanvas.hidden = !canDraw;
   placeholder.hidden = canDraw;
-  placeholder.textContent = result ? (regions ? "Board not found." : "No result to display.") : "Choose an image to see the result.";
+  placeholder.textContent = unavailable ? "Alignment unavailable" : result ? (regions ? "Board not found." : "No result to display.") : "Choose an image to see the result.";
   caption.textContent = "";
   if (!canDraw) return;
 
@@ -149,11 +187,15 @@ function renderResult() {
     return;
   }
   if (mapVisible) drawMap(resultCanvas, state, result.map, {pieces, values: showTileValues.checked});
+  else if (boardView === "rectified") drawTopDown(resultCanvas, frame.rectified, terrain, result.map);
   else drawPhoto(resultCanvas, frame.image, {bounds: zones.board, state: aligned ? state : undefined,
-    grid: aligned && !pieces ? {edges: terrain.edges, vertices: terrain.intersections} : undefined,
+    grid: aligned && terrain?.edges ? {edges: terrain.edges, vertices: terrain.intersections} : undefined,
+    locationIds: !pieces && Boolean(result.reference_revision),
     detections: pieces ? boxes : undefined});
 
   if (!aligned) caption.textContent = `${boxes.length} local board detections`;
+  else if (last) caption.textContent = "Alignment unavailable · Last accepted board";
+  else if (tracked) caption.textContent = `Tracked · ${state.roads.length} roads · ${state.buildings.length} buildings`;
   else if (pieces) caption.textContent = `${state.roads.length} road candidates · ${state.buildings.length} building candidates`;
   else caption.textContent = `${countTerrain(terrain)} of ${terrain.tiles.length} terrain tiles recognized`;
 }
@@ -234,18 +276,37 @@ function layoutStage() {
     if (layout?.outline_agreement != null) readout([["Outline agreement", `${Math.round(layout.outline_agreement * 100)}%`]]);
     return;
   }
-  const method = {setup_photo: "Aligned to setup photo", file_calibration: "Aligned to file calibration"}[layout.source]
+  const groups = layout.color_groups;
+  const method = groups ? "Board-relative colors" : {setup_photo: "Aligned to Board Setup", file_calibration: "Aligned to file calibration"}[layout.source]
     ?? "Board outline and tile color";
   const readings = [["Method", method], ["Terrain recognized", `${countTerrain(layout)} of ${layout.tiles.length}`]];
+  if (layout.refined_corners) readings.push(["Refined perimeter corners", String(layout.refined_corners)]);
+  if (layout.supported_seams) readings.push(["Printed seams detected", `${layout.supported_seams} of ${Object.keys(layout.edges).length}`]);
   if (layout.outline_agreement != null) readings.push(["Outline agreement", `${Math.round(layout.outline_agreement * 100)}%`]);
   readout(readings);
+  if (groups?.length) {
+    const swatches = node("div", undefined, "color-groups");
+    for (const group of groups) {
+      const swatch = node("span");
+      swatch.style.backgroundColor = `rgb(${group.rgb.join(",")})`;
+      swatch.title = "Median RGB " + group.rgb.join(", ");
+      const item = node("div");
+      item.append(swatch, `${group.id} · ${group.terrain ?? "unknown"} (${group.count})`);
+      swatches.append(item);
+    }
+    stageContent.append(swatches);
+    describe("Swatches show the median color and tile count for each group on this board. Ambiguous readings stay unknown.");
+  } else if (groups) describe("Too few readable tiles to compare colors across the board.");
   describe("Tile match counts how many of six sampled areas agree on the terrain. Four are needed to show a terrain label.");
   const needsTemplates = layout.tiles.some(tile => tile.number_status === "templates_required");
   if (needsTemplates) describe("Number matching requires local token templates.");
   else if (layout.tiles.some(tile => tile.number_match)) describe("Number match shows the template score and its lead over the next candidate.");
-  table(["Tile ID", "Terrain", "Tile match", "Value", "Number match"], layout.tiles.map(tile =>
-    [tile.id, tile.terrain ?? "Unknown", tile.supporting_sectors == null ? "—" : `${tile.supporting_sectors}/6`,
+  table(["Tile ID", ...(groups ? ["Group"] : []), "Resource", "Tile match", "Value", "Number match"], layout.tiles.map(tile =>
+    [tile.id, ...(groups ? [tile.color_group ?? "—"] : []), resourceName(tile.terrain) || "Desert",
+      tile.supporting_sectors == null ? "—" : `${tile.supporting_sectors}/6`,
       tile.terrain === "desert" ? "—" : tile.number ?? "Unknown", numberMatch(tile)]));
+  const inferred = Object.entries(layout.inventory?.inferred_numbers ?? {});
+  if (inferred.length) readout([["Inventory inference", inferred.map(([id, value]) => id + " " + value).join(", ")]]);
 }
 
 function numberMatch(tile) {
@@ -258,25 +319,51 @@ function numberMatch(tile) {
   return "—";
 }
 
+function observationTime(observation) {
+  if (!observation) return "Unknown";
+  if (observation.source_seconds != null) return `Frame ${observation.index} · ${observation.source_seconds.toFixed(3)} s estimated`;
+  return `Inspection ${observation.sequence + 1} · Capture time unknown`;
+}
+
 function piecesStage() {
   const {board} = result;
+  if (board?.status === "alignment_unavailable") {
+    describe("Alignment unavailable");
+    readout([["Reason", board.registration.reason.replaceAll("_", " ")],
+      ["Last accepted board", observationTime(result.last_accepted_board?.observed_at)]]);
+    return;
+  }
   if (!board?.tiles?.length) {
     if (!result.zones.board) describe("The board must be visible to read pieces.");
     else describe(board?.status?.replaceAll("_", " ") ?? "No piece readings for this frame.");
     if (result.detector) detectorDetails();
     return;
   }
-  const blocked = board.tiles.find(tile => tile.id === board.robber.tile_id);
+  const blocked = board.tiles.find(tile => tile.id === board.robber?.tile_id);
   const unknownTypes = board.buildings.filter(piece => !piece.type).length;
   const colorStatus = board.player_color_status === "locked"
     ? `Locked · ${Object.keys(board.player_palette.colors).join(", ")}`
     : ({single_photo: "Single photo · blue, red, orange", legacy: "Development color masks"}[board.player_color_status]
       ?? "Awaiting opening placements");
-  if (board.player_color_status === "single_photo") describe("Use game setup to learn white and other player colors.");
+  if (board.player_color_status === "single_photo") describe("Use Opening Complete in the game photo workflow to learn the player colors.");
   describe("Unlisted locations are unknown. Building candidates can have an unknown type.");
   readout([["Player colors", colorStatus], ["Road candidates", board.roads.length], ["Building candidates", board.buildings.length],
     ["Unknown building types", unknownTypes], ["Robber candidate", blocked
-      ? [blocked.id, blocked.terrain, blocked.number].filter(value => value != null).join(" · ") : "Unknown"]]);
+      ? [blocked.id, resourceName(blocked.terrain, ""), blocked.number].filter(value => value != null && value !== "").join(" · ") : "Unknown"]]);
+  if (board.visibility) {
+    const occluded = Object.entries(board.visibility).filter(([, value]) => value === "occluded").map(([key]) => key);
+    readout([["Observation", observationTime(result.observation)], ["Occluded", String(occluded.length)],
+      ["Alignment inliers", String(board.registration.inliers)]]);
+    if (occluded.length) table(["Occluded location", "Last seen"], occluded.map(key => [
+      key, observationTime(result.last_accepted_board?.last_seen?.[key]),
+    ]));
+    if (result.robber_change) {
+      const change = result.robber_change;
+      readout([["Robber change", change.from_tile + " → " + change.to_tile],
+        ["Last old sighting", observationTime(change.last_supported_old)],
+        ["First new sighting", observationTime(change.first_supported_new)]]);
+    }
+  }
   if (result.review_comparison) {
     const {roads, buildings, robber_tile: robberTile} = result.review_comparison;
     stageContent.append(node("h3", "Reviewed midgame comparison", "detail-heading"));

@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from ...board.layout.terrain import read_hex_layout
-from ...board.registration import register_board
+from ...board.registration import prepare_reference, register_board
 from ...board.snapshot import projected_tile_width
 from ...frame.locator import locate_board
 from ...frame.images import image_size
@@ -44,8 +44,13 @@ def crop_bounds(photo, view):
     if view == "full":
         return 0, 0, w, h
     layout = board_layout(photo)
-    vertices = np.asarray(list(layout["intersections"].values()))
-    padding = round(projected_tile_width(layout["edges"]) * .19)
+    return geometry_bounds(photo, layout["intersections"], layout["edges"])
+
+
+def geometry_bounds(photo, intersections, edges):
+    h, w = photo.pixels.shape[:2]
+    vertices = np.asarray(list(intersections.values()))
+    padding = round(projected_tile_width(edges) * .19)
     left, top = np.maximum(0, np.floor(vertices.min(axis=0)).astype(int) - padding)
     right, bottom = np.minimum((w, h), np.ceil(vertices.max(axis=0)).astype(int) + padding + 1)
     return int(left), int(top), int(right), int(bottom)
@@ -61,22 +66,20 @@ def align_reference(source, reference, view):
     if view == "full" or source is reference:
         if reference.pixels.shape != source.pixels.shape:
             raise ValueError("Full-image comparison needs two images with the same pixel dimensions.")
-        return crop(reference, view), None
+        return crop(reference, view), None, crop_bounds(source, view)
 
-    source_layout, ref_layout = board_layout(source), board_layout(reference)
-    source_centers = np.array([tile["frame_xy"] for tile in source_layout["tiles"]])
-    ref_centers = np.array([tile["frame_xy"] for tile in ref_layout["tiles"]])
-    transform, _ = register_board(source.pixels, reference.pixels, ref_centers, source_centers,
-                                  projected_tile_width(ref_layout["edges"]))
+    ref_layout = board_layout(reference)
+    features = prepare_reference(cv2.cvtColor(reference.pixels, cv2.COLOR_BGR2RGB), ref_layout)
+    transform, geometry, _ = register_board(cv2.cvtColor(source.pixels, cv2.COLOR_BGR2RGB), features)
     if transform is None:
-        raise ValueError("The reference could not be aligned to this board. Choose another view of the same board.")
-    left, top, right, bottom = crop_bounds(source, view)
+        raise ValueError("Alignment unavailable. Choose another view of the same board.")
+    left, top, right, bottom = geometry_bounds(source, geometry[1], geometry[2])
     to_crop = np.array([[1, 0, -left], [0, 1, -top], [0, 0, 1]])
     matrix = to_crop @ transform.matrix
     size = right-left, bottom-top
     warped = cv2.warpPerspective(reference.pixels, matrix, size)
     valid = cv2.warpPerspective(np.full(reference.pixels.shape[:2], 255, np.uint8), matrix, size)
-    return warped, valid == 255
+    return warped, valid == 255, (left, top, right, bottom)
 
 
 def limit(value, name, low, high):
@@ -145,19 +148,25 @@ def run(source, reference, settings):
     tolerance = float(limit(settings.get("tolerance"), "Color tolerance", 0, 100))
     threshold = int(limit(settings.get("change"), "Change threshold", 1, 255))
     color = settings.get("color")
-    if not isinstance(color, str) or re.fullmatch(r"#[\da-fA-F]{6}", color, flags=re.ASCII) is None:
-        raise ValueError("Choose a valid hex color.")
-    bgr = np.array([int(color[i:i+2], 16) for i in (5, 3, 1)], dtype=np.float32)
+    bgr = None
+    if mode != "change":
+        if not isinstance(color, str) or re.fullmatch(r"#[\da-fA-F]{6}", color, flags=re.ASCII) is None:
+            raise ValueError("Choose a valid hex color.")
+        bgr = np.array([int(color[i:i+2], 16) for i in (5, 3, 1)], dtype=np.float32)
     clean = settings.get("clean", False)
     if type(clean) is not bool:
         raise ValueError("Clean specks must be on or off.")
-    original = crop(source, view)
-    filtered = apply_filter(original) if size > 1 else original
-    mask = color_mask(filtered, bgr, tolerance) if mode != "change" else None
+    aligned, valid = None, None
     if mode != "color":
         if reference is None:
             raise ValueError("Choose a reference image to compare changes.")
-        aligned, valid = align_reference(source, reference, view)
+        aligned, valid, (left, top, right, bottom) = align_reference(source, reference, view)
+        original = source.pixels[top:bottom, left:right]
+    else:
+        original = crop(source, view)
+    filtered = apply_filter(original) if size > 1 else original
+    mask = color_mask(filtered, bgr, tolerance) if bgr is not None else None
+    if mode != "color":
         if size > 1:
             aligned = apply_filter(aligned)
             if valid is not None:

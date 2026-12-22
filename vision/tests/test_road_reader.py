@@ -1,12 +1,8 @@
 from importlib.util import find_spec
-import json
-from pathlib import Path
 import unittest
 
 from vision.board.pieces.reader import legacy_piece_masks
 from vision.board.pieces.roads import connected_colors, recheck_edge, reliable_history
-from vision.board.snapshot import read_board
-from vision.frame.locator import locate_board
 
 
 class RoadConnectionTests(unittest.TestCase):
@@ -47,12 +43,3 @@ class RoadImageTests(unittest.TestCase):
         self.assertIsNone(recheck_edge(occluded, legacy_piece_masks(occluded), edge, 80, {"blue"}, baseline))
         brighter = reference + 20
         self.assertIsNone(recheck_edge(brighter, legacy_piece_masks(brighter), edge, 80, {"blue"}, baseline))
-
-    def test_replay_raises_recall_with_no_extra_candidates_in_reviewed_frame(self):
-        root = Path(__file__).resolve().parents[1] / "fixtures" / "championship-2025"
-        frame = (root / "full-01h16m23s.jpg").read_bytes()
-        result = read_board(frame, locate_board(frame)[1], root / "board-calibration.json", legacy_piece_colors=True)
-        expected = set(json.loads((root / "mid-review.json").read_text())["roads"].items())
-        roads = {(road["edge_id"], road["color"]) for road in result["roads"]}
-        self.assertGreater(len(roads & expected), 7)
-        self.assertEqual(roads - expected, set())

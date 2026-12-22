@@ -23,52 +23,90 @@
     <div class="results">
       <div id="notice" class="notice" role="status" hidden></div>
       <section class="panel work-panel">
-        <div class="section-header"><div><h1>Algorithms</h1><p>Inspect recognition evidence and save versions of supported approaches.</p></div></div>
-        <form id="pipeline-form" class="form-grid">
-          <div class="fields">
-            <label>Saved pipeline <select id="pipeline"></select></label>
-            <label>Approach name <input id="pipeline-name" maxlength="100" required></label>
-            <label>Pipeline ID <input id="pipeline-id" pattern="[a-z0-9][a-z0-9-]{0,63}" maxlength="64" required></label>
-            <label id="binding-field" hidden>Checkpoint binding <select id="binding"></select></label>
-            <button type="submit" class="primary">Save version or duplicate</button>
+        <h1>Algorithms</h1>
+        <div class="workflow-switch" role="group" aria-label="Algorithm tools">
+          <button type="button" data-algorithm-tool="results" aria-controls="algorithm-results" aria-pressed="true">Inspect a result</button>
+          <button type="button" data-algorithm-tool="compare" aria-controls="algorithm-compare" aria-pressed="false">Compare runs</button>
+          <button type="button" data-algorithm-tool="pipelines" aria-controls="algorithm-pipelines" aria-pressed="false">Edit pipelines</button>
+          <button type="button" data-algorithm-tool="filters" aria-controls="experimental-filters" aria-pressed="false">Try filters</button>
+        </div>
+      </section>
+      <section class="panel work-panel" id="algorithm-pipelines" hidden>
+        <p class="muted">Choose a saved pipeline to edit its options or make a copy.</p>
+        <div class="fields"><button id="open-pipelines" type="button">Open pipeline library</button></div>
+        <form id="pipeline-form" hidden class="form-grid">
+          <div class="fields"><label>Saved pipeline <select id="pipeline"></select></label></div>
+          <div id="pipeline-settings" class="workflow-section" hidden>
+            <p id="pipeline-info" class="muted"></p>
+            <div id="pipeline-editor" class="fields"></div>
+            <div class="fields">
+              <label>Approach name <input id="pipeline-name" maxlength="100" required></label>
+              <label>Pipeline ID <input id="pipeline-id" pattern="[a-z0-9][a-z0-9-]{0,63}" maxlength="64" required></label>
+              <label id="binding-field" hidden>Checkpoint binding <select id="binding"></select></label>
+              <button type="submit" class="primary">Save version or duplicate</button>
+            </div>
           </div>
-          <div id="pipeline-editor" class="fields"></div>
-          <p id="pipeline-info" class="muted"></p>
         </form>
       </section>
-      <section class="panel work-panel">
-        <div class="fields"><label>Recognition result <select id="run-list"></select></label></div>
-        <p id="result-info" class="muted"></p>
-        <details id="result-details" hidden><summary>Run provenance and raw evidence</summary><pre id="result-json"></pre></details>
+      <div class="results" id="algorithm-results">
+        <section class="panel work-panel">
+          <div class="fields">
+            <button id="open-results" type="button">Open saved result</button>
+            <div class="fields" id="result-panel" hidden>
+              <label>Recognition result <select id="run-list"><option value="">Choose a result</option></select></label>
+              <button id="close-result" type="button">Close result</button>
+            </div>
+          </div>
+          <p id="result-info" class="muted" hidden></p>
+          <details id="result-details" hidden><summary>Run provenance and raw evidence</summary><pre id="result-json"></pre></details>
+        </section>
+        <section class="panel work-panel" id="recognition-trace" aria-label="Recognition pipeline" hidden></section>
+        <div id="viewer" class="results" hidden></div>
+      </div>
+      <section class="panel work-panel" id="algorithm-compare" hidden>
+        <h2>Compare foreground thresholds</h2>
+        <form id="compare-form" class="form-grid">
+          <div class="fields">
+            <button type="button" id="compare-load">Load saved runs</button>
+            <label>Board Setup <select id="compare-setup" required></select></label>
+            <label>Opening Complete <select id="compare-start" required></select></label>
+            <label>In Play frame <select id="compare-frame" required></select></label>
+            <label>Pipeline <select id="compare-pipeline" required></select></label>
+          </div>
+          <div class="fields">
+            <label>Baseline threshold <input id="compare-a" type="number" min="1" max="255" value="28" required></label>
+            <label>Candidate threshold <input id="compare-b" type="number" min="1" max="255" value="36" required></label>
+            <button type="submit" class="primary" id="compare-run" disabled>Run comparison</button>
+          </div>
+          <label>Reviewed pieces for this frame (optional)
+            <textarea id="compare-reviewed" rows="4" spellcheck="false" placeholder="E02 road&#10;V01 settlement"></textarea>
+          </label>
+          <p class="muted">Enter every visible road, settlement, and city by board location and class. Enter “empty” for a reviewed frame with none.</p>
+        </form>
+        <div id="compare-results" hidden></div>
       </section>
-      <div id="viewer" class="results"></div>
-      <section class="panel work-panel filters" id="experimental-filters">
+      <section class="panel work-panel filters" id="experimental-filters" hidden>
         <div class="section-header"><div><h2>Experimental filters</h2><p>Choose separate source and reference images to compare pixels and masks.</p></div>
           <span id="runtime" class="muted"><span></span>OpenCV on localhost</span></div>
-        <form id="filter-form" class="fields">
-          <label>Saved experiment <select id="filter-settings"></select></label>
-          <label>Experiment name <input id="filter-name" maxlength="100" required></label>
-          <button type="submit">Save filter settings</button>
-        </form>
     <section class="source-bar" aria-label="Image inputs">
       <div class="image-input">
         <label class="field">
-          <span>Reference image</span>
-          <select id="reference" disabled></select>
-        </label>
-        <label class="upload button">
-          Upload
-          <input type="file" id="reference-file" accept="image/png,image/jpeg" aria-label="Upload reference image">
-        </label>
-      </div>
-      <div class="image-input">
-        <label class="field">
           <span>Source image</span>
-          <select id="source" disabled></select>
+          <select id="source"><option value="">Choose a source</option></select>
         </label>
         <label class="upload button">
           Upload
           <input type="file" id="source-file" accept="image/png,image/jpeg" aria-label="Upload source image">
+        </label>
+      </div>
+      <div class="image-input">
+        <label class="field">
+          <span>Reference image</span>
+          <select id="reference"><option value="">No reference</option></select>
+        </label>
+        <label class="upload button">
+          Upload
+          <input type="file" id="reference-file" accept="image/png,image/jpeg" aria-label="Upload reference image">
         </label>
       </div>
       <label class="field view">
@@ -81,13 +119,20 @@
       <button type="button" id="reset" class="subtle">Reset settings</button>
     </section>
 
+        <form id="filter-form" class="fields">
+          <button id="open-filter-library" type="button">Open filter library</button>
+          <label>Saved experiment <select id="filter-settings"><option value="">Choose an experiment</option></select></label>
+          <label>Experiment name <input id="filter-name" maxlength="100" required></label>
+          <button type="submit" disabled>Save filter settings</button>
+        </form>
+
     <div class="filter-grid">
       <aside class="controls" aria-label="Filter controls">
         <section class="tool">
           <h2>Filter</h2>
           <fieldset class="segments filter-options" aria-label="Image filter">
-            <label><input type="radio" name="filter" value="none"><span>No filter</span></label>
-            <label><input type="radio" name="filter" id="filter-gaussian" value="gaussian" checked><span>Gaussian</span></label>
+            <label><input type="radio" name="filter" value="none" checked><span>No filter</span></label>
+            <label><input type="radio" name="filter" id="filter-gaussian" value="gaussian"><span>Gaussian</span></label>
             <label><input type="radio" name="filter" value="median"><span>Median</span></label>
             <label><input type="radio" name="filter" value="bilateral"><span>Bilateral</span></label>
           </fieldset>
@@ -124,16 +169,16 @@
         <section class="tool">
           <h2>Mask</h2>
           <fieldset class="segments" aria-label="Mask mode">
-            <label><input type="radio" name="mode" value="color"><span>Color</span></label>
+            <label><input type="radio" name="mode" value="color" checked><span>Color</span></label>
             <label><input type="radio" name="mode" value="change"><span>Change</span></label>
-            <label><input type="radio" name="mode" value="both" checked><span>Both</span></label>
+            <label><input type="radio" name="mode" value="both"><span>Both</span></label>
           </fieldset>
           <div class="color-controls" id="color-controls">
             <label class="color-pick">
-              <input type="color" id="color" value="#839193" aria-label="Mask color">
+              <input type="color" id="color" value="#000000" aria-label="Mask color">
               <span class="color-details">
                 <span>Mask color</span>
-                <output id="hex-value" for="color">#839193</output>
+                <output id="hex-value" for="color">Choose a color</output>
               </span>
             </label>
             <div class="pixel-info" id="pixel-info">Click a photo to sample a pixel.</div>
@@ -153,7 +198,7 @@
 
       <section class="viewer" aria-label="Image previews">
         <div class="viewport-status">
-          <div id="filter-notice" role="status" aria-live="polite">Loading preview…</div>
+          <div id="filter-notice" role="status" aria-live="polite">Choose a source image to start.</div>
           <div id="filter-dimensions"></div>
         </div>
         <div class="previews">
@@ -175,7 +220,7 @@
             <figcaption>
               <h2>Filtered</h2>
               <div class="preview-actions">
-                <span id="filtered-method">Gaussian</span>
+                <span id="filtered-method"></span>
                 <a id="save-filtered" download="catan-gaussian.png" hidden>Save PNG</a>
               </div>
             </figcaption>

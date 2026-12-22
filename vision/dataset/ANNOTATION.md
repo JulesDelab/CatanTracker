@@ -1,6 +1,6 @@
 # Annotation contract v1
 
-This pilot trains object localization in the board and dice-tray crops. Keep reviewed values for the printed board numbers and the top face of each readable die when evaluating the value readers. Those readings, terrain types, and player colors are separate from the box labels below.
+Use this class order when reviewing [YOLO boxes in Dataset](../visualizer/README.md#yolo) on board and dice-tray images. Keep reviewed values for the printed board numbers and the top face of each readable die when evaluating the value readers. Those readings, terrain types, and player colors are separate from the box labels below.
 
 | ID | Class | Label |
 | --- | --- | --- |
@@ -18,8 +18,8 @@ Images with ambiguous identity or insufficiently known object extent should stay
 
 First inspect and approve the image, recording readability, cropping and any broadcast overlays in the review notes. Do not use digital-board renderings as evidence of physical recognition. Mark camera cuts, replays and interviews as unsuitable where relevant. Never treat a displayed broadcast dice result as direct observation of the dice.
 
-Import only labels that were visually checked against the exact image. Empty files represent verified negatives only when imported with `--allow-empty`. Unlabelled images are not negatives. Re-importing a corrected file records a new revision and leaves the earlier one in the catalog.
+Import only labels that were visually checked against the exact image. Choose **Reviewed empty** only after checking that no objects are present. The optional batch importer uses `--allow-empty` for the same decision. Unreviewed images provide no evidence of absence. Re-importing a corrected file records a new revision and leaves the earlier one in the catalog.
 
 Keep every crop, angle, replay and reupload of a physical game in the same group/split. Record new local camera games independently so a final local test remains untouched. Setup-specific fine-tuning uses training images; validation guides model selection; test data is reserved for final assessment.
 
-Frame sampling times are approximate. Exact roll events, dice faces, uncertain event boundaries, pre-roll board state, upgrades and robber timing need separate annotations on continuous footage. They are not evaluated by object mAP. Those tasks remain part of the overall project scope after this detector experiment.
+Frame sampling times are approximate. Exact roll events, dice faces, uncertain event boundaries, pre-roll board state, upgrades and robber timing need separate annotations on continuous footage. They are not evaluated by object mAP. See the [integration checks](../PLAN.md#board-and-dice-integration-checks).

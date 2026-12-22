@@ -24,35 +24,52 @@
       <div id="notice" class="notice" role="status" hidden></div>
       <section class="panel work-panel">
         <div class="section-header">
-          <div><h1>Image Processing</h1><p>Inspect individual photos or build a game from Setup, Start and Gameplay batches.</p></div>
-          <div class="inline-controls">
+          <div><h1>Image Processing</h1></div>
+          <button id="open-results" type="button">Open saved result</button>
+        </div>
+        <div class="workflow-switch" role="group" aria-label="Photo workflow">
+          <button type="button" data-photo-mode="standalone" aria-pressed="true">Single photo</button>
+          <button type="button" data-photo-mode="game" aria-pressed="false">Game photos</button>
+        </div>
+        <div id="game-photo-controls" class="workflow-section" hidden>
+          <div id="batch-summary" class="phase-summary"></div>
+          <div class="fields">
+            <label>Phase
+              <select id="phase">
+                <option value="standalone" hidden>Standalone</option>
+                <option value="setup">Board Setup</option>
+                <option value="start">Opening Complete</option>
+                <option value="gameplay">In Play</option>
+              </select>
+            </label>
             <label>Players <select id="players"><option>3</option><option selected>4</option></select></label>
-            <button id="new-batch" type="button">New game batch</button>
+            <button id="new-batch" type="button">Start new game</button>
           </div>
         </div>
-        <div id="batch-summary" class="phase-summary" aria-live="polite"></div>
+        <p id="photo-next-step" class="muted" aria-live="polite">Choose a photo to inspect the board and visible pieces.</p>
         <div class="fields">
-          <label>Phase <select id="phase"><option value="standalone">Standalone</option><option value="setup">Setup</option><option value="start">Start</option><option value="gameplay">Gameplay</option></select></label>
-          <label>Saved pipeline <select id="pipeline"></select></label>
-          <label id="calibration-field" hidden>Calibration <select id="calibration"></select></label>
-          <label id="weights-field" hidden>Local checkpoint <select id="weights"><option value="">Off</option></select></label>
-          <label class="file-picker"><span>Choose images</span><input type="file" id="files" accept="image/png,image/jpeg" multiple></label>
+          <label class="file-picker"><span id="file-label">Choose photos</span><input type="file" id="files" accept="image/png,image/jpeg" multiple></label>
         </div>
-        <div class="fields fixture-controls">
-          <label>Fixture <select id="fixture"></select></label>
-          <button id="run-fixture" type="button">Inspect fixture</button>
-        </div>
+        <details id="processing-options">
+          <summary>Processing options</summary>
+          <div class="fields">
+            <label>Pipeline <select id="pipeline"></select></label>
+            <label id="weights-field" hidden>Local checkpoint <select id="weights"><option value="">Off</option></select></label>
+          </div>
+        </details>
       </section>
-      <section class="panel work-panel">
+      <section class="panel work-panel" id="result-panel" hidden aria-label="Image results">
         <div class="fields">
-          <label>Image attempt <select id="run-list"></select></label>
-          <button id="accept" type="button" disabled>Accept for this phase</button>
-          <button id="replay" type="button" disabled>Replay attempt</button>
+          <label>Image result <select id="run-list"><option value="">Choose a result</option></select></label>
+          <button id="alternate-setup" type="button" hidden>Preview alternate orientation</button>
+          <button id="accept" class="primary" type="button" hidden>Accept for this phase</button>
+          <button id="replay" type="button" hidden>Replay attempt</button>
           <a id="algorithm-link" class="button-link" href="/algorithms" hidden>Open in Algorithms</a>
+          <button id="close-result" type="button">Close result</button>
         </div>
-        <p class="muted" id="attempt-detail" aria-live="polite"></p>
+        <p class="muted" id="attempt-detail" aria-live="polite" hidden></p>
       </section>
-      <div id="viewer" class="results"></div>
+      <div id="viewer" class="results" hidden></div>
     </div>
   </main>
 </body>

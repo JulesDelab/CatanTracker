@@ -1,5 +1,6 @@
 """Saved approach replay with and without diagnostics."""
 
+from contextlib import closing
 import json
 from importlib.util import find_spec
 from pathlib import Path
@@ -7,32 +8,34 @@ from shutil import copytree
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
 from unittest.mock import Mock, patch
 
-from vision.dataset.catalog import CLASSES
-from vision.frame.video import Recording
+from vision.board.registration import MATCHES_PER_REGION, fit_matches
+from vision.board.snapshot import piece_snapshot
+from vision.dataset.catalog import CLASSES, add_media, add_source, connect
+from vision.dataset.piece_proposals import piece_boxes
+from vision.frame.video import Recording, register_frame
 from vision.frame.zones import detect
 from vision.pipelines.runner import DEFINITIONS, load_definition, run_frame, save_definition
 from vision.reporting.http import preview_result
 from vision.training.runtime import infer
-from vision.visualizer.studio import CHAMPIONSHIP, Studio
+from vision.tests.board_sample import BoardSample, COLORS, PLACEMENTS, encode
+from vision.visualizer.studio import Studio
+from vision.visualizer.dataset_proposals import input_frame
 
 
 @unittest.skipUnless(find_spec("PIL") and find_spec("numpy"), "Pillow and NumPy are required")
 class SavedPipelineTests(unittest.TestCase):
     def test_diagnostics_do_not_change_recognition(self):
-        path = CHAMPIONSHIP / "full-01h16m23s.jpg"
-        image = path.read_bytes()
-        for approach, options in (
-            ("standalone-photo", {"review_path": CHAMPIONSHIP / "mid-review.json"}),
-            ("calibrated-snapshot", {"calibration": CHAMPIONSHIP / "board-calibration.json",
-                                     "legacy_piece_colors": True}),
-            ("automatic-snapshot", {}),
-            ("photo-game", {}),
-        ):
+        image = encode(BoardSample().image)
+        for approach in ("standalone-photo@2", "automatic-snapshot@1", "photo-game@2"):
             with self.subTest(approach=approach):
-                plain = run_frame(f"{approach}@1", image, diagnostics=False, options=options)
-                detailed = run_frame(f"{approach}@1", image, options=options)
+                plain = run_frame(approach, image, diagnostics=False)
+                detailed = run_frame(approach, image)
                 self.assertFalse(plain.evidence)
                 self.assertTrue(detailed.evidence)
                 self.assertEqual(plain.result, detailed.result)
@@ -46,14 +49,14 @@ class SavedPipelineTests(unittest.TestCase):
             copytree(DEFINITIONS, root)
             weights = folder / "test-only.pt"
             weights.write_bytes(b"locally mocked")
-            first = save_definition(root, "standalone-photo@1", "comparison", "Comparison", {"preset": "layout"},
+            first = save_definition(root, "standalone-photo@2", "comparison", "Comparison", {"preset": "layout"},
                                     checkpoint=weights)
             latest = save_definition(root, "comparison@1", "comparison", "Find", {"preset": "find"})
             self.assertEqual(load_definition("comparison@1", root), first)
             self.assertEqual(load_definition("comparison", root), latest)
             self.assertEqual(latest["model_binding"], first["model_binding"])
-            self.assertEqual(load_definition("standalone-photo@1", root)["options"]["preset"], "read")
-            image = (CHAMPIONSHIP / "full-01h16m23s.jpg").read_bytes()
+            self.assertEqual(load_definition("standalone-photo@2", root)["options"]["preset"], "read")
+            image = encode(BoardSample().image)
             with patch("vision.pipelines.photo.run_detector", return_value={"zones": {"board": {"detections": []}}}):
                 run = run_frame("comparison@1", image, definitions_root=root)
             self.assertEqual(run.provenance["checkpoint_sha256"], first["model_binding"]["checkpoint_sha256"])
@@ -62,9 +65,60 @@ class SavedPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checkpoint changed"):
                 run_frame("comparison@1", image, definitions_root=root)
 
+    def test_retired_readers_and_renamed_copies_cannot_execute(self):
+        image = encode(BoardSample().image)
+        for saved in ("calibrated-snapshot@1", "photo-game@1", "standalone-photo@1"):
+            definition = load_definition(saved)
+            with self.subTest(saved=saved), self.assertRaisesRegex(ValueError, "historical"):
+                run_frame({**definition, "id": "copied-version"}, image)
+        for change in ({"required_inputs": ["calibration"]}, {"stages": ["align_reference"]},
+                       {"options": {"calibration": "old.json"}}):
+            with self.assertRaisesRegex(ValueError, "historical"):
+                run_frame({**load_definition("automatic-snapshot@1"), **change}, image)
+        with self.assertRaisesRegex(ValueError, "Unsupported pipeline options: calibration"):
+            run_frame("automatic-snapshot@1", image, options={"calibration": "old.json"})
+
 
 @unittest.skipUnless(find_spec("cv2") and find_spec("numpy") and find_spec("PIL"), "OpenCV and Pillow are required")
 class VideoPipelineTests(unittest.TestCase):
+    def test_automatic_replay_learns_colors_across_frames_and_holds_board_through_gap(self):
+        sample = BoardSample()
+        names = ["blue", "red", "orange"]
+        partial = sample.image.copy()
+        for name in names:
+            vertex, edge = PLACEMENTS[name][0]
+            sample.building(partial, vertex, COLORS[name])
+            sample.road(partial, edge, COLORS[name])
+        blank = Image.new("RGB", sample.image.size)
+        frames = [blank, sample.image, partial, partial, sample.opening(names), blank]
+        with TemporaryDirectory(prefix="catan-replay-") as directory:
+            path = Path(directory) / "sequence.avi"
+            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"FFV1"), 2, sample.image.size)
+            if not writer.isOpened():
+                self.skipTest("The installed OpenCV has no FFV1 writer")
+            try:
+                for frame in frames:
+                    writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
+            finally:
+                writer.release()
+            studio = Studio(Path(directory) / "runs", DEFINITIONS)
+            recording = studio.open_recording(path, 20)["id"]
+            request = dict(recording=recording, pipeline="photo-game@2", players=3, start=0,
+                           interval=0.5, paced=False, confirmation_frames=2)
+            studio.replay_video(request, {})
+            studio.video_replays[recording].thread.join(30)
+            result = studio.replay_status(recording)
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(result["phase"], "gameplay")
+            self.assertEqual(result["markers"], {"setup": 1, "opening": 3})
+            self.assertEqual(result["colors"], sorted(names))
+            self.assertEqual(result["processed"], len(frames))
+            self.assertEqual(result["issue"], "Alignment unavailable")
+            self.assertEqual(result["display"]["last_accepted_board"]["observed_at"]["source_seconds"], 22)
+            self.assertNotIn("display", studio.replay_status(recording, after="5"))
+            game = studio.video_games[recording]
+            self.assertEqual(set(studio.saved_game(game.setup_result, game.start_result).palette["colors"]), set(names))
+
     def test_seek_and_studio_use_the_same_decoded_frame(self):
         import cv2
         import numpy as np
@@ -88,13 +142,151 @@ class VideoPipelineTests(unittest.TestCase):
                 self.assertEqual(middle, backward)
                 self.assertEqual(last.metadata()["source_seconds"], 85.5)
                 self.assertIn("estimated", last.metadata()["time_basis"])
-            request = dict(pipeline="standalone-photo@1", recording=opened["id"], start=0, end=4, step=2)
+            request = dict(pipeline="standalone-photo@2", recording=opened["id"], start=0, end=4, step=2)
             item = studio.inspect_video(request, {})["results"][1]
-            from_python = run_frame("standalone-photo@1", middle.image)
+            from_python = run_frame("standalone-photo@2", middle.image)
             from_page = studio.result(item["id"])
             self.assertEqual(from_page["summary"]["frame"], json.loads(json.dumps(middle.metadata())))
             self.assertEqual(from_page["result"], json.loads(json.dumps(from_python.result)))
             self.assertEqual(from_page["provenance"], json.loads(json.dumps(from_python.provenance)))
+
+    def test_local_match_cluster_is_capped_before_ransac(self):
+        matches = np.random.default_rng(51).normal(40, 5, (70, 2))
+        with patch("vision.board.registration.cv2.findHomography") as fit:
+            transform, details = fit_matches(matches, matches + 10, ["T33"] * len(matches), 80)
+        fit.assert_not_called()
+        self.assertIsNone(transform)
+        self.assertEqual(details["match_regions"], {"T33": MATCHES_PER_REGION})
+
+    def test_setup_projection_and_timed_state_agree_across_image_and_video(self):
+        sample = BoardSample()
+        opening = sample.opening()
+        sample.robber(opening, "T11")
+        matrix = cv2.getRotationMatrix2D((310, 310), 66, .89)
+        matrix[:, 2] += (12, -10)
+
+        def bumped(image):
+            pixels = cv2.warpAffine(np.asarray(image), matrix, image.size, borderValue=(76, 77, 79))
+            return Image.fromarray(pixels)
+
+        occluded = sample.opening()
+        ImageDraw.Draw(occluded).rounded_rectangle((153, 70, 265, 187), radius=18, fill=(222, 154, 136))
+        blank = Image.new("RGB", sample.image.size)
+        moved = sample.opening()
+        sample.robber(moved, "T34")
+        frames = [sample.image, opening, bumped(opening), bumped(occluded), blank, bumped(moved)]
+        with TemporaryDirectory(prefix="catan-projection-") as directory:
+            root = Path(directory)
+            path = root / "board.avi"
+            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"FFV1"), 2, sample.image.size)
+            if not writer.isOpened():
+                self.skipTest("The installed OpenCV has no FFV1 writer")
+            try:
+                for frame in frames:
+                    writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
+            finally:
+                writer.release()
+
+            studio = Studio(root / "runs", DEFINITIONS)
+            studio.reset(4)
+            recording = studio.open_recording(path, 20)["id"]
+            request = {"pipeline": "photo-game@2", "recording": recording}
+
+            def video_marker(phase, index):
+                item = studio.mark_video({**request, "index": index, "phase": phase, "players": 4}, {})
+                self.assertIsNone(item["issue"])
+                studio.accept_video({"recording": recording, "id": item["summary"]["id"]})
+                return item
+
+            def image_run(phase, frame):
+                return studio.inspect_image(frame.image, {"pipeline": "photo-game@2", "phase": phase,
+                                                          "name": f"frame-{frame.index}.png"}, {})
+
+            with Recording(path, 20) as video:
+                decoded = [video.frame(index) for index in range(len(frames))]
+            for phase, index in (("setup", 0), ("start", 1)):
+                marked = video_marker(phase, index)
+                image = image_run(phase, decoded[index])
+                self.assertIsNone(image["issue"])
+                studio.accept(image["summary"]["id"])
+                self.assertEqual(image["result"]["hex_layout"], marked["result"]["hex_layout"])
+
+            with closing(connect(root / "catalog.sqlite3")) as db:
+                add_source(db, "recording", "recording", "train", "local", str(path), "Test", "generated", "tests")
+                media_id = add_media(db, "recording", path, 20)
+                media = db.execute("SELECT * FROM media WHERE id=?", (media_id,)).fetchone()
+                crop = [100, 100, 500, 500]
+                frame_id = register_frame(db, media, decoded[2], root / "frames", crop)
+                row = db.execute("SELECT * FROM frames WHERE id=?", (frame_id,)).fetchone()
+                full, bounds, timing = input_frame(db, row)
+                self.assertEqual((full, bounds, timing), (decoded[2].image, crop, decoded[2].metadata()))
+                run = run_frame("photo-game@2", full, context=studio.image_game)
+                whole = {box["id"]: box for box in piece_boxes(run, [0, 0, *decoded[2].size], CLASSES)}
+                cropped = piece_boxes(run, bounds, CLASSES)
+                self.assertTrue(cropped)
+                for box in cropped:
+                    self.assertEqual(box["xyxy"], [value - crop[i % 2]
+                                                    for i, value in enumerate(whole[box["id"]]["xyxy"])])
+
+            with patch("vision.board.snapshot.piece_snapshot", wraps=piece_snapshot) as pieces:
+                summaries = studio.inspect_video({**request, "start": 2, "end": 5, "step": 1}, {})["results"]
+            self.assertEqual(pieces.call_count, 3)
+            projected, covered, gap, recovered = [studio.result(item["id"])["result"] for item in summaries]
+            self.assertIn("E33", {piece["edge_id"] for piece in projected["board"]["roads"]})
+            self.assertEqual(projected["board"]["robber"]["tile_id"], "T11")
+            self.assertEqual(covered["board"]["visibility"]["E02"], "occluded")
+            self.assertEqual(covered["board"]["visibility"]["E33"], "visible")
+            self.assertNotIn("E02", {piece["edge_id"] for piece in covered["board"]["roads"]})
+            self.assertEqual(covered["last_accepted_board"]["last_seen"]["E02"]["index"], 2)
+            self.assertIn("E02", {piece["edge_id"] for piece in covered["last_accepted_board"]["roads"]})
+            self.assertEqual(gap["board"]["status"], "alignment_unavailable")
+            self.assertNotIn("roads", gap["board"])
+            self.assertEqual(len(gap["map"]["edges"]), 72)
+            self.assertEqual(gap["last_accepted_board"], covered["last_accepted_board"])
+            self.assertEqual(gap["last_accepted_board"]["observed_at"]["source_seconds"], 21.5)
+            self.assertEqual(recovered["board"]["robber"]["tile_id"], "T34")
+            change = recovered["robber_change"]
+            self.assertEqual((change["last_supported_old"]["index"], change["first_supported_new"]["index"]), (2, 5))
+            self.assertTrue(all(item["processing_ms"] >= 0 for item in summaries))
+            self.assertEqual([item["registration"]["status"] for item in summaries],
+                             ["aligned", "aligned", "unavailable", "aligned"])
+            self.assertLess(summaries[1]["registration"]["visible_locations"],
+                            summaries[1]["registration"]["total_locations"])
+
+            for frame, expected in zip(decoded[2:], (projected, covered, gap, recovered)):
+                read = image_run("gameplay", frame)
+                self.assertIn("unknown_capture_time", read["result"]["observation"]["time_basis"])
+                self.assertEqual(read["provenance"]["image_sha256"], frame.metadata()["image_sha256"])
+                self.assertEqual(read["result"].get("hex_layout"), expected.get("hex_layout"))
+                self.assertEqual({key: value for key, value in read["result"]["board"].items()
+                                  if key not in {"reference_revision", "player_palette"}},
+                                 {key: value for key, value in expected["board"].items()
+                                  if key not in {"reference_revision", "player_palette"}})
+            [backward] = studio.inspect_video({**request, "start": 4, "end": 4, "step": 1}, {})["results"]
+            result = studio.result(backward["id"])["result"]
+            self.assertEqual(result["last_accepted_board"]["observed_at"]["index"], 3)
+            self.assertEqual(result["last_accepted_board"]["robber"]["tile_id"], "T11")
+
+            previous_revision = studio.image_game.reference.digest
+            replacement = image_run("setup", decoded[0])
+            studio.accept(replacement["summary"]["id"])
+            self.assertNotEqual(studio.image_game.reference.digest, previous_revision)
+            self.assertIsNone(studio.image_game.palette)
+
+    def test_filter_comparison_fits_only_the_reference_grid(self):
+        from vision.experiments.filters import processing
+
+        sample = BoardSample()
+        reference = processing.decode_photo(encode(sample.image))
+        rotation = cv2.getRotationMatrix2D((310, 310), 40, .92)
+        pixels = cv2.warpAffine(np.asarray(sample.image), rotation, sample.image.size, borderValue=(76, 77, 79))
+        source = processing.decode_photo(encode(Image.fromarray(pixels)))
+        with patch.object(processing, "board_layout", wraps=processing.board_layout) as fit:
+            aligned, visible, bounds = processing.align_reference(source, reference, "board")
+        fit.assert_called_once_with(reference)
+        left, top, right, bottom = bounds
+        self.assertEqual(aligned.shape, source.pixels[top:bottom, left:right].shape)
+        self.assertGreater(visible.mean(), .9)
 
     def test_snapshot_zone_and_offline_full_image_detector_routing(self):
         import cv2

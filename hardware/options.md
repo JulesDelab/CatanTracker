@@ -16,7 +16,7 @@ This is the deployment roadmap, not a claim that an arbitrary ESP camera already
 
 The earlier 4K-camera suggestion and Pi-offload comparison below remain reference options, not purchase requirements. Start with the owned 720p webcam and determine what its actual images support. More compute cannot guarantee recovery of visual details that were not captured.
 
-Existing physical-game recordings can provide an initial vision dataset before the local capture setup is ready. Validate recognition on the owned webcam during local trials. See the [footage strategy](../vision/README.md).
+Existing physical-game recordings can provide an initial vision dataset before the local capture setup is ready. Validate recognition on the owned webcam during local trials. See the [footage strategy](../vision/PLAN.md#reference-footage-and-dataset-preparation).
 
 ## Physical arrangement to try
 

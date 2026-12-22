@@ -1,0 +1,268 @@
+[
+  {
+    "title": "Board Setup | CATAN US National Championship 2026 | game-00h30m29s | 00:30:29",
+    "file": "us-national-champ-2026/game-00h30m29s/board-setup-00h30m29s.png",
+    "source": "CATAN US National Championship 2026",
+    "source_time": "00:30:29"
+  },
+  {
+    "title": "Opening Complete | CATAN US National Championship 2026 | game-00h30m29s | 00:48:02",
+    "file": "us-national-champ-2026/game-00h30m29s/opening-complete-00h48m02s.png",
+    "source": "CATAN US National Championship 2026",
+    "source_time": "00:48:02"
+  },
+  {
+    "title": "In Play | CATAN US National Championship 2026 | game-00h30m29s | 01:21:28",
+    "file": "us-national-champ-2026/game-00h30m29s/in-play-01h21m28s.png",
+    "source": "CATAN US National Championship 2026",
+    "source_time": "01:21:28"
+  },
+  {
+    "title": "In Play | CATAN US National Championship 2026 | game-00h30m29s | 02:06:42",
+    "file": "us-national-champ-2026/game-00h30m29s/in-play-02h06m42s.png",
+    "source": "CATAN US National Championship 2026",
+    "source_time": "02:06:42"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2025 | Final | 00:50:35",
+    "file": "championship-2025/final/in-play-00h50m35s.jpg",
+    "sha256": "0c8d63d966a90c60930af91703d310a363a44aa40f4a298674ac9e34a8f40bab",
+    "calibration": "../archive/championship-2025/board-calibration.json",
+    "source": "CATAN World Championship 2025",
+    "source_time": "00:50:35",
+    "source_url": "https://www.youtube.com/watch?v=rBDWzpjFyjs&t=3035s"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2025 | Final | 01:16:23",
+    "file": "championship-2025/final/in-play-01h16m23s.jpg",
+    "sha256": "273f126efaf3d25256fd894b3201e1c88020a68b4e296d2637ec641180363d9f",
+    "review": "../archive/championship-2025/mid-review.json",
+    "source": "CATAN World Championship 2025",
+    "source_time": "01:16:23",
+    "source_url": "https://www.youtube.com/watch?v=rBDWzpjFyjs&t=4583s"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2025 | Final | 01:41:36",
+    "file": "championship-2025/final/in-play-01h41m36s.jpg",
+    "sha256": "de3892ac3b1b358b76dd3bdfbb14cae050e0dacd31a51139a238da3eb0b7a3a6",
+    "source": "CATAN World Championship 2025",
+    "source_time": "01:41:36",
+    "source_url": "https://www.youtube.com/watch?v=rBDWzpjFyjs&t=6096s"
+  },
+  {
+    "title": "Board Setup | CATAN World Championship 2022 | Semifinal | 00:39:27.462",
+    "file": "championship-2022/semifinal/board-setup-00h39m27.462s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "00:39:27.462",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=2367s",
+    "detail": "setup"
+  },
+  {
+    "title": "Board Setup | CATAN World Championship 2022 | Semifinal | 00:39:34.091",
+    "file": "championship-2022/semifinal/board-setup-00h39m34.091s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "00:39:34.091",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=2374s",
+    "detail": "setup"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 00:54:59.099",
+    "file": "championship-2022/semifinal/in-play-00h54m59.099s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "00:54:59.099",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=3299s",
+    "detail": "early board"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 02:00:02.156",
+    "file": "championship-2022/semifinal/in-play-02h00m02.156s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "02:00:02.156",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=7202s",
+    "detail": "board and tray"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:15:00.800",
+    "file": "championship-2022/semifinal/in-play-03h15m00.800s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:15:00.800",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=11700s",
+    "detail": "board and tray"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:32.035",
+    "file": "championship-2022/semifinal/in-play-03h47m32.035s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:32.035",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13652s",
+    "detail": "reacquisition"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:33.253",
+    "file": "championship-2022/semifinal/in-play-03h47m33.253s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:33.253",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13653s",
+    "detail": "before throw"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:33.422",
+    "file": "championship-2022/semifinal/in-play-03h47m33.422s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:33.422",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13653s",
+    "detail": "dice in motion"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:35.095",
+    "file": "championship-2022/semifinal/in-play-03h47m35.095s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:35.095",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13655s",
+    "detail": "settled dice"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:36.081",
+    "file": "championship-2022/semifinal/in-play-03h47m36.081s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:36.081",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13656s",
+    "detail": "robber before"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:38.068",
+    "file": "championship-2022/semifinal/in-play-03h47m38.068s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:38.068",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13658s",
+    "detail": "board occlusion"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:47:40.062",
+    "file": "championship-2022/semifinal/in-play-03h47m40.062s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:47:40.062",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13660s",
+    "detail": "board reacquired"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Semifinal | 03:48:00.585",
+    "file": "championship-2022/semifinal/in-play-03h48m00.585s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "03:48:00.585",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13680s",
+    "detail": "stationary dice"
+  },
+  {
+    "title": "Board Setup | CATAN World Championship 2022 | Final | 05:02:20.972",
+    "file": "championship-2022/final/board-setup-05h02m20.972s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:02:20.972",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=18140s",
+    "detail": "setup"
+  },
+  {
+    "title": "Board Setup | CATAN World Championship 2022 | Final | 05:03:09.228",
+    "file": "championship-2022/final/board-setup-05h03m09.228s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:03:09.228",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=18189s",
+    "detail": "setup"
+  },
+  {
+    "title": "Board Setup | CATAN World Championship 2022 | Final | 05:04:02.485",
+    "file": "championship-2022/final/board-setup-05h04m02.485s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:04:02.485",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=18242s",
+    "detail": "setup"
+  },
+  {
+    "title": "Opening Complete | CATAN World Championship 2022 | Final | 05:19:05.865",
+    "file": "championship-2022/final/opening-complete-05h19m05.865s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:19:05.865",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=19145s",
+    "detail": "completed opening"
+  },
+  {
+    "title": "Opening Complete | CATAN World Championship 2022 | Final | 05:19:17.493",
+    "file": "championship-2022/final/opening-complete-05h19m17.493s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:19:17.493",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=19157s",
+    "detail": "before throw partial tray"
+  },
+  {
+    "title": "Opening Complete | CATAN World Championship 2022 | Final | 05:19:18.093",
+    "file": "championship-2022/final/opening-complete-05h19m18.093s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:19:18.093",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=19158s",
+    "detail": "dice in motion partial tray"
+  },
+  {
+    "title": "Opening Complete | CATAN World Championship 2022 | Final | 05:19:23.325",
+    "file": "championship-2022/final/opening-complete-05h19m23.325s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "05:19:23.325",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=19163s",
+    "detail": "settled dice partial tray"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:13:55.100",
+    "file": "championship-2022/final/in-play-06h13m55.100s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:13:55.100",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22435s",
+    "detail": "previous roll"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:13:56.033",
+    "file": "championship-2022/final/in-play-06h13m56.033s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:13:56.033",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22436s",
+    "detail": "dice pickup"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:13:58.169",
+    "file": "championship-2022/final/in-play-06h13m58.169s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:13:58.169",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22438s",
+    "detail": "before throw"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:13:58.357",
+    "file": "championship-2022/final/in-play-06h13m58.357s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:13:58.357",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22438s",
+    "detail": "dice in motion"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:13:59.003",
+    "file": "championship-2022/final/in-play-06h13m59.003s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:13:59.003",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22439s",
+    "detail": "settled dice"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 06:14:58.219",
+    "file": "championship-2022/final/in-play-06h14m58.219s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "06:14:58.219",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22498s",
+    "detail": "stationary dice"
+  },
+  {
+    "title": "In Play | CATAN World Championship 2022 | Final | 07:13:26.971",
+    "file": "championship-2022/final/in-play-07h13m26.971s.png",
+    "source": "CATAN World Championship 2022 | Live from Malta",
+    "source_time": "07:13:26.971",
+    "source_url": "https://www.youtube.com/watch?v=JyDJqtv4DtU&t=26006s",
+    "detail": "late board"
+  }
+]

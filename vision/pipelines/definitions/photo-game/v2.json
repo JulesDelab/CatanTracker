@@ -1,0 +1,28 @@
+{
+  "id": "photo-game",
+  "version": 2,
+  "name": "Photo Game",
+  "reader": "game.Game.inspect",
+  "stages": [
+    "fit_setup_grid",
+    "register_to_setup_sift",
+    "learn_opening_palette",
+    "read_gameplay",
+    "track_observations"
+  ],
+  "options": {
+    "players": 4
+  },
+  "required_inputs": [
+    "setup_reference_for_start",
+    "opening_palette_for_gameplay"
+  ],
+  "model_binding": {
+    "option": "weights",
+    "zones": [
+      "board"
+    ],
+    "phase": "gameplay"
+  },
+  "result_schema_version": 2
+}

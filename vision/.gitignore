@@ -3,6 +3,7 @@
 /.test-*
 /dataset/data/
 /models/images/
+/models/boards/
 /models/*/labels/
 /models/*/predictions/
 /models/*/weights/

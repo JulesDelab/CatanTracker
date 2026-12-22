@@ -33,7 +33,7 @@ Use the root [project plan](README.md) to coordinate work, decide when to integr
 
 Treat proposed tools and deployment options as experiments. Let representative tabletop recordings drive camera and model choices.
 
-- [Vision plan](vision/README.md) and [vision lab](vision/lab/README.md). The existing lab experiment uses locally available inputs under the current instruction to defer downloading packages, checkpoints, and footage.
+- [Vision workflow](vision/README.md), [visualizer guide](vision/visualizer/README.md) and [vision implementation plan](vision/PLAN.md). Use locally available inputs and defer downloading packages, checkpoints, and footage.
 - [Hardware and electrical plan](hardware/README.md) and [hardware options](hardware/options.md)
 - [Backend plan](backend/README.md)
 - [Frontend plan](frontend/README.md)

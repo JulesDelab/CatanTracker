@@ -1,6 +1,6 @@
 """Development runs for the local image and recording workflows."""
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -10,22 +10,14 @@ from uuid import uuid4
 
 from ..frame.images import image_size
 from ..frame.video import Recording, TIME_BASIS, VIDEO_SUFFIXES
-from ..pipelines.game import Game, SetupReference
-from ..pipelines.runner import definitions, load_definition, run_frame
+from ..pipelines.game import STILL_TIME, Game, SetupReference, observe_board
+from ..pipelines.runner import definitions, is_executable, load_definition, require_executable, run_frame
 from ..pipelines.photo import board_map_geometry
 from ..reporting.artifacts import atomic_write, write_json
+from .replay import VideoReplay
 
 
 VISION = Path(__file__).resolve().parents[1]
-NATIONAL = VISION / "fixtures" / "us-national-champ-2026"
-CHAMPIONSHIP = VISION / "fixtures" / "championship-2025"
-FIXTURES = {
-    "00h30m29s": (NATIONAL / "full-00h30m29s.png", "2026 national · Setup"),
-    "00h48m02s": (NATIONAL / "full-00h48m02s.png", "2026 national · Start"),
-    "01h21m28s": (NATIONAL / "full-01h21m28s.png", "2026 national · Gameplay 1"),
-    "02h06m42s": (NATIONAL / "full-02h06m42s.png", "2026 national · Gameplay 2"),
-    "championship-midgame": (CHAMPIONSHIP / "full-01h16m23s.jpg", "2025 championship · Midgame"),
-}
 PHASES = {"setup", "start", "gameplay", "standalone"}
 
 
@@ -52,11 +44,37 @@ def snapshot_display(result, size, alignment):
             "tray_region": result.get("tray_location_status", "skip")}
 
 
+@dataclass
+class VideoGame:
+    setup: int
+    setup_result: str
+    reference: Game
+    opening: int | None = None
+    start_result: str | None = None
+    start: Game | None = None
+    observations: dict = field(default_factory=dict)
+
+    def context_before(self, index):
+        board = self.start.last_board
+        for observed in sorted(key for key in self.observations if key < index):
+            frame, observation = self.observations[observed]
+            board, _ = observe_board(board, frame, observation)
+        return replace(self.start, last_board=board)
+
+    def record(self, index, result):
+        board = result["board"]
+        if board["status"] == "reference_snapshot":
+            self.observations[index] = board, result["observation"]
+
+
 class Studio:
     def __init__(self, folder, definitions_root):
         self.folder = Path(folder)
         self.definitions_root = definitions_root
         self.recordings = {}
+        self.video_games = {}
+        self.video_replays = {}
+        self.image_game = None
         self.reset(4)
 
     def reset(self, players):
@@ -65,6 +83,8 @@ class Studio:
         self.players = players
         self.batch_id = uuid4().hex
         self.setup = self.opening = None
+        self.image_game = None
+        self.image_sequence = 0
 
     def root_for(self, run_id):
         root = self.folder / "results" / valid_id(run_id)
@@ -78,52 +98,123 @@ class Studio:
     def source(self, run_id):
         return (self.root_for(run_id) / "input").read_bytes()
 
+    def saved_game(self, setup_id, start_id=None):
+        setup = self.result(setup_id)
+        if (setup["summary"]["phase"] != "setup" or setup["issue"]
+                or self.result_status(setup["summary"], setup["request"])["historical"]):
+            raise ValueError("Choose a successful Board Setup result.")
+        result = setup["result"]
+        game = Game(setup_id, setup["provenance"]["options"]["players"],
+                    reference=SetupReference(self.source(setup_id), result["size"], result["hex_layout"],
+                                             result["reference_revision"]))
+        if start_id is None:
+            return game
+        start = self.result(start_id)
+        if (start["summary"]["phase"] != "start" or start["issue"]
+                or start["provenance"].get("reference_revision") != game.reference.digest
+                or self.result_status(start["summary"], start["request"])["historical"]):
+            raise ValueError("Choose a successful Opening Complete result from this Board Setup.")
+        board = start["result"]["board"]
+        return replace(game, palette=board["player_palette"], settlement_sizes=board["settlement_sizes"],
+                       opening_digest=start["provenance"]["image_sha256"],
+                       last_board=start["result"]["last_accepted_board"])
+
+    def compare(self, data):
+        from .comparison import piece_comparison, reviewed_pieces
+
+        game = self.saved_game(data["setup"], data["start"])
+        target = self.result(data["frame"])
+        if (target["summary"]["phase"] != "gameplay"
+                or target["provenance"].get("reference_revision") != game.reference.digest
+                or target["provenance"].get("opening_sha256") != game.opening_digest):
+            raise ValueError("Choose an In Play result recorded with these Board Setup and Opening Complete markers.")
+        expected = reviewed_pieces(data.get("reviewed", ""), game.reference.layout)
+        pipeline = load_definition(data["pipeline"], self.definitions_root)
+        if pipeline["reader"] != "game.Game.inspect":
+            raise ValueError("Choose a photo game pipeline.")
+        thresholds = (data["baseline"], data["candidate"])
+        if any(type(value) is not int or not 1 <= value <= 255 for value in thresholds):
+            raise ValueError("Choose foreground thresholds from 1 to 255.")
+        if thresholds[0] == thresholds[1]:
+            raise ValueError("Choose two different foreground thresholds.")
+        image = self.source(data["frame"])
+        results = []
+        comparison_id = uuid4().hex
+        for threshold in thresholds:
+            run = run_frame(pipeline, image, context=game,
+                            options={"foreground_threshold": threshold, "weights": None},
+                            observation=target["result"].get("observation"))
+            metrics = piece_comparison(run.result["board"], expected)
+            item = self.save_run(run, image, f"Foreground {threshold} · {target['summary']['name']}",
+                                 "comparison", "gameplay", frame=target["summary"]["frame"],
+                                 request={**data, "comparison": comparison_id, "threshold": threshold,
+                                          "review_comparison": metrics})
+            results.append({"item": item, "metrics": metrics})
+        return {"results": results}
+
+    def pipelines(self):
+        return [definition for definition in definitions(self.definitions_root) if is_executable(definition)]
+
+    def result_status(self, summary, request=None, available=None):
+        pipeline = summary["pipeline"]
+        key = f"{pipeline['id']}@{pipeline['version']}"
+        if available is None:
+            available = {f"{item['id']}@{item['version']}" for item in self.pipelines()}
+        historical = key not in available
+        historical = historical or bool(request and {"calibration", "review", "player_colors"} & request.keys())
+        return {"historical": historical,
+                "replayable": not historical and summary["workflow"] == "image"
+                and (summary["phase"] == "standalone" or summary["batch"] == self.batch_id)}
+
+    def batch_status(self):
+        return {"batch": self.batch_id, "players": self.players, "setup": self.setup, "opening": self.opening}
+
     def state(self):
         attempts = [json.loads(path.read_text(encoding="utf-8"))
                     for path in (self.folder / "results").glob("*/summary.json")
                     if (path.parent / "result.json").is_file()]
+        available = {f"{item['id']}@{item['version']}" for item in self.pipelines()}
         for item in attempts:
+            item.update(self.result_status(item, available=available))
             if item.get("batch") == self.batch_id:
                 item["stale"] = ((item["phase"] in {"start", "gameplay"} and item["setup"] != self.setup)
                                  or (item["phase"] == "gameplay" and item["opening"] != self.opening))
-        return {"batch": self.batch_id, "players": self.players, "setup": self.setup, "opening": self.opening,
-                "attempts": sorted(attempts, key=lambda item: item["created_ns"]),
-                "pipelines": definitions(self.definitions_root),
-                "fixtures": [{"id": key, "name": title} for key, (path, title) in FIXTURES.items() if path.is_file()]}
+        return {**self.batch_status(), "attempts": sorted(attempts, key=lambda item: item["created_ns"])}
 
     def game_context(self, phase):
-        game = Game(self.batch_id, self.players)
         if phase == "setup":
-            return game
-        if self.setup is None:
-            raise ValueError("Accept a Setup attempt first.")
-        setup_photo = self.source(self.setup)
-        setup_result = self.result(self.setup)["result"]
-        game = replace(game, reference=SetupReference(
-            setup_photo, setup_result["size"], setup_result["hex_layout"],
-            sha256(game.id.encode() + setup_photo).hexdigest()))
+            return Game(self.batch_id, self.players, revision_nonce=uuid4().hex)
+        if self.image_game is None:
+            raise ValueError("Accept a Board Setup attempt first.")
         if phase == "start":
-            return game
+            return Game(self.batch_id, self.players, reference=self.image_game.reference)
         if self.opening is None:
-            raise ValueError("Accept a Start attempt first.")
-        opening = self.result(self.opening)
-        board = opening["result"]["board"]
-        return replace(game, palette=board["player_palette"], settlement_sizes=board["settlement_sizes"],
-                       opening_digest=opening["provenance"]["image_sha256"])
+            raise ValueError("Accept an Opening Complete attempt first.")
+        return self.image_game
 
     def accept(self, run_id):
         item = self.result(run_id)
-        summary = item["summary"]
-        if summary["batch"] != self.batch_id or item["issue"] or summary["phase"] not in {"setup", "start"}:
-            raise ValueError("Choose a successful Setup or Start attempt from the current batch.")
+        summary, result = item["summary"], item["result"]
+        if (summary["batch"] != self.batch_id or item["issue"] or summary["phase"] not in {"setup", "start"}
+                or self.result_status(summary, item["request"])["historical"]):
+            raise ValueError("Choose a successful Board Setup or Opening Complete attempt from the current batch.")
         if summary["phase"] == "setup":
             if self.setup != run_id:
-                self.setup = run_id
-                self.opening = None
+                reference = SetupReference(self.source(run_id), result["size"], result["hex_layout"],
+                                           result["reference_revision"])
+                self.players = item["provenance"]["options"]["players"]
+                self.image_game = Game(self.batch_id, self.players, reference=reference)
+                self.setup, self.opening = run_id, None
         else:
             if self.setup != summary["setup"]:
-                raise ValueError("Replay this Start attempt against the accepted Setup reference first.")
-            self.opening = run_id
+                raise ValueError("Replay this Opening Complete attempt against the accepted Board Setup first.")
+            if self.opening != run_id:
+                board = result["board"]
+                self.image_game = replace(self.image_game, palette=board["player_palette"],
+                                          settlement_sizes=board["settlement_sizes"],
+                                          opening_digest=item["provenance"]["image_sha256"],
+                                          last_board=result["last_accepted_board"])
+                self.opening = run_id
         return self.state()
 
     def save_run(self, run, image, name, workflow, phase, *, frame=None, issue=None, request=None):
@@ -136,9 +227,18 @@ class Studio:
         summary = dict(id=run_id, name=name, workflow=workflow, phase=phase, issue=issue,
                        batch=batch, setup=self.setup if batch and phase != "setup" else None,
                        opening=self.opening if batch and phase == "gameplay" else None,
-                       pipeline=run.provenance["pipeline"], created_ns=time_ns(), frame=frame)
+                       pipeline=run.provenance["pipeline"], created_ns=time_ns(), frame=frame,
+                       processing_ms=run.processing_ms)
         atomic_write(root / "input", image)
         result = run.result
+        board = result.get("board") or {}
+        if board.get("status") in {"alignment_unavailable", "reference_snapshot"}:
+            visibility = board.get("visibility", {})
+            summary["registration"] = {
+                "status": "aligned" if visibility else "unavailable",
+                "visible_locations": sum(value == "visible" for value in visibility.values()),
+                "total_locations": len(visibility) if visibility else None,
+            }
         display = (snapshot_display(result, image_size(image), run.evidence.get("alignment"))
                    if "frame_size" in result else dict(result))
 
@@ -153,6 +253,14 @@ class Studio:
         for key, value in run.evidence.items():
             if key == "masks":
                 display[key] = {color: save_mask(mask, f"mask_{color}") for color, mask in value.items()}
+            elif key == "registration_trace":
+                display[key] = value
+            elif key == "registration_setup":
+                image_hash = sha256(value).hexdigest()
+                reference = self.folder / "references" / image_hash
+                if not reference.is_file():
+                    atomic_write(reference, value)
+                display[key] = f"/api/studio/setup-image?sha256={image_hash}"
             elif key != "alignment":
                 display[key] = save_mask(value, key)
         payload = {"summary": summary, "result": result, "display": display, "provenance": run.provenance,
@@ -161,23 +269,33 @@ class Studio:
         write_json(root / "result.json", payload)
         return payload
 
-    def inspect_image(self, image, request, options, context=None):
+    def inspect_image(self, image, request, options):
+        context = None
         phase = request["phase"]
         if phase not in PHASES:
             raise ValueError("Choose a supported image phase.")
         pipeline = load_definition(request["pipeline"], self.definitions_root)
         is_game = pipeline["reader"] == "game.Game.inspect"
         if is_game != (phase != "standalone"):
-            raise ValueError("Choose a photo game pipeline for Setup, Start or Gameplay.")
+            raise ValueError("Choose a photo game pipeline for Board Setup, Opening Complete, or In Play.")
         if is_game:
             context = self.game_context(phase)
-            options["players"] = self.players
-        run = run_frame(pipeline, image, context=context, options=options)
+            if phase == "setup":
+                players = int(request.get("players", self.players))
+                context = replace(context, players=players)
+            options = {**options, "players": context.players}
+        run = run_frame(pipeline, image, context=context, options=options,
+                        observation={**STILL_TIME, "sequence": self.image_sequence} if is_game else None)
+        if is_game:
+            self.image_sequence += 1
         issue = None
         if phase == "start" and self.opening and sha256(image).hexdigest() == self.result(self.opening)["provenance"]["image_sha256"]:
-            issue = "This is the same photo as the accepted Start. The current opening remains active."
-        return self.save_run(run, image, request["name"], "image", phase, issue=issue,
+            issue = "This is the same photo as the accepted Opening Complete marker."
+        item = self.save_run(run, image, request["name"], "image", phase, issue=issue,
                              request={**request, "pipeline": f"{pipeline['id']}@{pipeline['version']}"})
+        if phase == "gameplay":
+            self.image_game = run.context
+        return item
 
     def open_recording(self, path, offset):
         path = Path(path).expanduser().resolve(strict=True)
@@ -201,45 +319,147 @@ class Studio:
         # Each request gets its own decoder, including preview requests during a range read.
         return Recording(recording.path, recording.offset, recording.digest)
 
-    def inspect_video(self, request, options, context=None):
+    def replay_video(self, request, options):
+        recording_id = request["recording"]
+        self.require_replay_idle(recording_id)
         pipeline = load_definition(request["pipeline"], self.definitions_root)
+        require_executable(pipeline)
+        if pipeline["reader"] != "game.Game.inspect":
+            raise ValueError("Choose a photo game pipeline for automatic replay.")
+        replay = VideoReplay(self, request, pipeline, options)
+        self.video_games.pop(recording_id, None)
+        self.video_replays[recording_id] = replay
+        replay.thread.start()
+        return replay.status()
+
+    def replay_status(self, recording_id, after=None):
+        replay = self.video_replays.get(recording_id)
+        return replay.status(after) if replay else {"status": "idle"}
+
+    def stop_replay(self, recording_id):
+        if replay := self.video_replays.get(recording_id):
+            replay.stop.set()
+        return self.replay_status(recording_id)
+
+    def require_replay_idle(self, recording_id):
+        replay = self.video_replays.get(recording_id)
+        if replay and replay.active:
+            raise ValueError("Stop automatic replay before manually inspecting this recording.")
+
+    def adopt_video_marker(self, recording_id, index, run_id, phase, context):
+        if phase == "setup":
+            self.video_games[recording_id] = VideoGame(index, run_id, replace(context, opening_seen=None))
+        else:
+            game = self.video_games[recording_id]
+            game.start = context
+            game.opening, game.start_result = index, run_id
+            game.observations.clear()
+
+    def mark_video(self, request, options):
+        pipeline = load_definition(request["pipeline"], self.definitions_root)
+        require_executable(pipeline)
+        if pipeline["reader"] != "game.Game.inspect":
+            raise ValueError("Choose a photo game pipeline to mark a game frame.")
+        recording_id, index, phase = (request[key] for key in ("recording", "index", "phase"))
+        self.require_replay_idle(recording_id)
+        if type(index) is not int or index < 0 or phase not in {"setup", "start"}:
+            raise ValueError("Choose a Board Setup or Opening Complete frame by its frame index.")
+        game = self.video_games.get(recording_id)
+        if phase == "setup":
+            context = Game(recording_id, request.get("players", 4), revision_nonce=uuid4().hex)
+            options = {**options, "players": context.players}
+        elif phase == "start" and game is not None and index > game.setup:
+            context = game.reference
+        else:
+            raise ValueError("Accept Board Setup, then mark Opening Complete on a later frame.")
+        with self.recording(recording_id) as recording:
+            frame = recording.frame(index)
+            run = run_frame(pipeline, frame.image, context=context, options=options, observation=frame.metadata())
+            return self.save_run(run, frame.image, f"{recording.path.name} · frame {index}", "video", phase,
+                                 frame=frame.metadata(), request={**request, "reference": context.reference.digest
+                                                                 if context.reference is not None else None})
+
+    def accept_video(self, request):
+        recording_id, run_id = request["recording"], request["id"]
+        self.require_replay_idle(recording_id)
+        recording = self.recording(recording_id)
+        item = self.result(run_id)
+        summary, result, original = item["summary"], item["result"], item["request"]
+        if (summary["workflow"] != "video" or item["issue"] or not original
+                or original.get("recording") != recording_id or summary["frame"]["recording_sha256"] != recording.digest
+                or "index" not in original or self.result_status(summary, original)["historical"]):
+            raise ValueError("Choose a successful marker attempt for this recording.")
+        index = summary["frame"]["index"]
+        game = self.video_games.get(recording_id)
+        if summary["phase"] == "setup":
+            if game is None or game.setup_result != run_id:
+                reference = SetupReference(self.source(run_id), result["size"], result["hex_layout"],
+                                           result["reference_revision"])
+                context = Game(recording_id, original.get("players", 4), reference=reference)
+                game = self.video_games[recording_id] = VideoGame(index, run_id, context)
+        elif (summary["phase"] == "start" and game is not None and index > game.setup
+              and original["reference"] == game.reference.reference.digest):
+            if game.start_result != run_id:
+                board = result["board"]
+                game.start = replace(game.reference, palette=board["player_palette"],
+                                     settlement_sizes=board["settlement_sizes"],
+                                     opening_digest=item["provenance"]["image_sha256"],
+                                     last_board=result["last_accepted_board"])
+                game.opening, game.start_result = index, run_id
+                game.observations.clear()
+        else:
+            raise ValueError("Choose a Board Setup or Opening Complete marker for the current reference.")
+        return {"setup": game.setup, "opening": game.opening}
+
+    def inspect_video(self, request, options):
+        pipeline = load_definition(request["pipeline"], self.definitions_root)
+        require_executable(pipeline)
         start, end, step = (request[key] for key in ("start", "end", "step"))
         if any(type(value) is not int for value in (start, end, step)) or not (0 <= start <= end and step > 0):
             raise ValueError("Choose a valid frame range and positive step.")
-        indices = range(start, end + 1, step)
-        with self.recording(request["recording"]) as recording:
+        recording_id = request["recording"]
+        self.require_replay_idle(recording_id)
+        game = self.video_games.get(recording_id)
+        is_game = pipeline["reader"] == "game.Game.inspect"
+        if is_game and game is None:
+            raise ValueError("Mark and accept a Board Setup frame first.")
+
+        with self.recording(recording_id) as recording:
             if end >= recording.count:
                 raise ValueError("The range extends past the recording.")
-            setup, opening = request.get("setup"), request.get("opening")
-            is_game = pipeline["reader"] == "game.Game.inspect"
-            if is_game:
-                if type(setup) is not int or type(opening) is not int or not 0 <= setup < opening < recording.count:
-                    raise ValueError("Mark Setup and Start in order for a photo game pipeline.")
-                reference = run_frame(pipeline, recording.frame(setup).image, options=options)
-                if reference.issue:
-                    raise ValueError(f"Setup frame {setup}. {reference.issue}")
-                start_run = run_frame(pipeline, recording.frame(opening).image, context=reference.context, options=options)
-                if start_run.issue:
-                    raise ValueError(f"Start frame {opening}. {start_run.issue}")
+            context = game.context_before(start) if is_game and game.start else None
+            last_processed = start - 1
             results = []
-            for index in indices:
+            for index in range(start, end + 1, step):
+                if is_game and index in (game.setup, game.opening):
+                    marker_id = game.setup_result if index == game.setup else game.start_result
+                    results.append(self.result(marker_id)["summary"])
+                    continue
                 frame = recording.frame(index)
                 phase, issue = "standalone", None
                 if not is_game:
-                    run = run_frame(pipeline, frame.image, options=options, context=context)
-                    context = run.context
-                elif index == setup or index == opening:
-                    phase, run = ("setup", reference) if index == setup else ("start", start_run)
-                elif index > opening:
+                    run = run_frame(pipeline, frame.image, options=options, observation=frame.metadata())
+                elif game.opening is not None and index > game.opening:
+                    if any(last_processed < observed < index for observed in game.observations):
+                        context = game.context_before(index)
                     phase = "gameplay"
-                    run = run_frame(pipeline, frame.image, context=start_run.context, options=options)
+                    run = run_frame(pipeline, frame.image, context=context, options=options,
+                                    observation=frame.metadata())
+                    context = run.context
+                elif index > game.setup:
+                    phase = "before-start"
+                    run = run_frame(pipeline, frame.image, context=game.reference, options=options,
+                                    observation=frame.metadata())
                 else:
-                    phase = "pre-setup" if index < setup else "before-start"
-                    issue = "Previewed with the standalone reader outside the marked photo-game frames."
-                    run = run_frame("standalone-photo@1", frame.image)
+                    phase = "pre-setup"
+                    issue = "Previewed with the standalone reader before the Board Setup frame."
+                    run = run_frame("standalone-photo@2", frame.image, observation=frame.metadata())
                 item = self.save_run(run, frame.image, f"{recording.path.name} · frame {index}",
                                      "video", phase, frame=frame.metadata(), issue=issue,
                                      request={**request, "path": str(recording.path), "offset": recording.offset,
                                               "pipeline": f"{pipeline['id']}@{pipeline['version']}"})
+                if phase == "gameplay":
+                    game.record(index, run.result)
+                    last_processed = index
                 results.append(item["summary"])
         return {"results": results}

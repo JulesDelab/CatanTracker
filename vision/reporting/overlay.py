@@ -40,7 +40,7 @@ def write_overlay(path, image, image_bytes, report):
   <p id="snapshot-summary"></p>
   <p id="placements"></p>
   <table>
-    <thead><tr><th scope="col">Tile</th><th scope="col">Terrain</th><th scope="col" id="tile-value">Number</th></tr></thead>
+    <thead><tr><th scope="col">Tile</th><th scope="col">Resource</th><th scope="col" id="tile-value">Number</th></tr></thead>
     <tbody></tbody>
   </table>
 </section>
@@ -52,6 +52,7 @@ const status = document.querySelector('#status');
 const pen = canvas.getContext('2d');
 const snapshot = report.board_snapshot;
 const layout = report.board_layout;
+const resource = terrain => ({{fields: "wheat", forest: "wood", pasture: "sheep", hills: "brick", mountains: "ore", desert: ""}})[terrain];
 const playerColors = {{blue: '#9dc2ff', red: '#ff826f', orange: '#ffc176', white: '#f8f2de'}};
 
 function box([x, y, right, bottom], label, color, boundary) {{
@@ -129,7 +130,7 @@ function drawLayout() {{
     const [x, y] = tile.frame_xy;
     pen.textAlign = 'center';
     pointLabel(x, y - 4, tile.id, color);
-    pointLabel(x, y + 8, tile.terrain ?? '?', color);
+    if (tile.terrain !== "desert") pointLabel(x, y + 8, resource(tile.terrain) ?? "?", color);
     pen.textAlign = 'start';
   }}
 }}
@@ -144,7 +145,7 @@ function renderLayoutSummary() {{
   for (const tile of layout.tiles) {{
     const row = rows.insertRow();
     row.insertCell().textContent = tile.id;
-    row.insertCell().textContent = tile.terrain ?? 'Unknown';
+    row.insertCell().textContent = resource(tile.terrain) ?? 'Unknown';
     row.insertCell().textContent = tile.supporting_sectors == null ? '—' : `${{tile.supporting_sectors}}/6`;
   }}
 }}
@@ -153,7 +154,7 @@ function renderSnapshotSummary(showLayout) {{
   document.querySelector('#snapshot').hidden = false;
   const mode = snapshot.status === 'reviewed_snapshot' ? 'Visually reviewed' : 'Unreviewed candidates';
   const tile = snapshot.tiles.find(tile => tile.id === snapshot.robber.tile_id);
-  const robber = tile ? `Robber on ${{tile.id}}${{tile.terrain ? `, ${{tile.terrain}}` : ''}}${{tile.number ? ` ${{tile.number}}` : ''}}`
+  const robber = tile ? `Robber on ${{tile.id}}${{resource(tile.terrain) ? `, ${{resource(tile.terrain)}}` : ''}}${{tile.number ? ` ${{tile.number}}` : ''}}`
     : 'Robber position unknown';
   const totals = ['blue', 'red', 'orange', 'white'].map(color => {{
     const roads = snapshot.roads.filter(piece => piece.color === color).length;
@@ -180,7 +181,7 @@ function renderSnapshotSummary(showLayout) {{
   for (const tile of snapshot.tiles) {{
     const row = rows.insertRow();
     row.insertCell().textContent = tile.id;
-    row.insertCell().textContent = tile.terrain;
+    row.insertCell().textContent = resource(tile.terrain) ?? "Unknown";
     row.insertCell().textContent = tile.number ?? (tile.number_status === 'unknown' ? 'Unknown' : '—');
   }}
 }}

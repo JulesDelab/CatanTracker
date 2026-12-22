@@ -1,5 +1,14 @@
 export const byId = id => document.getElementById(id);
 
+export const phaseNames = {
+  standalone: "Standalone",
+  setup: "Board Setup",
+  start: "Opening Complete",
+  gameplay: "In Play",
+  "pre-setup": "Before Board Setup",
+  "before-start": "Before Opening Complete",
+};
+
 export function node(tag, text, className) {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;

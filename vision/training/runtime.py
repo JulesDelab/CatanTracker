@@ -12,6 +12,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from ..dataset.catalog import (ROOT as VISION_ROOT, CLASSES, CLASS_MAP, SPLITS, 
 from ..dataset.annotations import parse_yolo
 from ..dataset.assets import image_path, selected_image
 from ..frame.video import sample_video
+from .split import assign_games, detector_lists
 
 ROOT = Path(__file__).resolve().parent
 MODEL_ROOT = VISION_ROOT / "models"
@@ -393,10 +395,23 @@ def checked_dataset(path):
 def train_or_validate(args):
     weights = local_file(args.weights, (".pt",))
     dataset = checked_dataset(args.dataset)
+    config_path = dataset
+    assignments = None
+    if getattr(args, "train_percent", None) is not None:
+        root = dataset.parent
+        rows = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["frames"]
+        assignments = assign_games(rows, args.train_percent, args.split_seed)
+        folder = ROOT / "runs" / "splits"
+        folder.mkdir(parents=True, exist_ok=True)
+        run = Path(tempfile.mkdtemp(prefix="games-", dir=folder))
+        config = json.loads(dataset.read_text(encoding="utf-8"))
+        config.update(detector_lists(root, run, rows))
+        config_path = run / "data.yaml"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
     model, torch, ultralytics = load_model(weights, args.device, args.cpu_threads)
     if args.command == "train":
         # AMP's automatic check can fetch a reference model; force it off for this offline lab.
-        result = model.train(data=str(dataset), epochs=args.epochs, imgsz=args.size, batch=args.batch,
+        result = model.train(data=str(config_path), epochs=args.epochs, imgsz=args.size, batch=args.batch,
             device=args.device, workers=0, amp=False, plots=False, cache=False, seed=0,
             deterministic=True, project=str(ROOT / "runs" / "training"), name=args.name, exist_ok=False)
     else:
@@ -406,7 +421,7 @@ def train_or_validate(args):
             config = json.loads(dataset.read_text(encoding="utf-8"))
             if "test" not in config:
                 raise ValueError("No independent test set in this dataset export")
-        result = model.val(data=str(dataset), split=args.split, imgsz=args.size, device=args.device,
+        result = model.val(data=str(config_path), split=args.split, imgsz=args.size, device=args.device,
             batch=1, workers=0, plots=False, project=str(ROOT / "runs" / "validation"),
             name=args.name, exist_ok=False)
     report = {"created_at": now(), "mode": args.command, "weights": str(weights),
@@ -415,6 +430,8 @@ def train_or_validate(args):
               "artifact_directory": str(result.save_dir),
               "ultralytics": ultralytics.__version__, "torch": torch.__version__,
               "scope": "Object detection only; dice face values, player colors, board coordinates and event detection require separate evaluation."}
+    if assignments is not None:
+        report.update(train_percent=args.train_percent, split_seed=args.split_seed, games=assignments)
     write_report(args.output, report)
     return report
 
@@ -467,6 +484,8 @@ def main(argv=None):
         else:
             cmd.add_argument("--dataset", type=Path, required=True)
             cmd.add_argument("--name", required=True)
+            cmd.add_argument("--train-percent", type=int, help="Percentage of non-test games used for training")
+            cmd.add_argument("--split-seed", type=int, default=42)
         if command == "train":
             cmd.add_argument("--epochs", type=int, default=50)
             cmd.add_argument("--batch", type=int, default=4)

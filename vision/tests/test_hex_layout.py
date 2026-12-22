@@ -1,23 +1,9 @@
 import io
-import json
 from importlib.util import find_spec
 from math import cos, radians, sin, sqrt
-from pathlib import Path
 import unittest
 
 from vision.board.geometry import CORNER_OFFSETS, board_grid
-
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-CHAMPIONSHIP_FIXTURES = FIXTURES / "championship-2025"
-NATIONAL_FIXTURES = FIXTURES / "us-national-champ-2026"
-NATIONAL_TERRAIN = (
-    "pasture", "forest", "mountains",
-    "hills", "mountains", "hills", "fields",
-    "forest", "hills", "pasture", "mountains", "fields",
-    "forest", "fields", "pasture", "pasture",
-    "desert", "forest", "fields",
-)
 
 
 def png(image):
@@ -28,60 +14,6 @@ def png(image):
 
 @unittest.skipUnless(find_spec("PIL") and find_spec("numpy"), "Pillow and NumPy are required")
 class HexLayoutTests(unittest.TestCase):
-    def test_us_national_frames_read_terrain_without_a_calibration(self):
-        from vision.visualizer.pipeline import inspect
-
-        for time in ("00h30m29s", "00h48m02s", "01h21m28s", "02h06m42s"):
-            with self.subTest(time=time):
-                image = (NATIONAL_FIXTURES / f"full-{time}.png").read_bytes()
-                result = inspect(image, preset="layout", region="auto")
-                layout = result["hex_layout"]
-                self.assertEqual(layout["status"], "aligned")
-                self.assertEqual(result["zones"]["board"], layout["frame_xyxy"])
-                self.assertGreater(layout["frame_xyxy"][0], 723)
-                self.assertEqual(tuple(tile["terrain"] for tile in layout["tiles"]), NATIONAL_TERRAIN)
-                self.assertTrue(all("resource" not in tile for tile in layout["tiles"]))
-                self.assertTrue(all(tile["terrain_status"] == "recognized" for tile in layout["tiles"]))
-
-    def test_us_national_crop_projects_onto_the_visible_rows(self):
-        from PIL import Image
-        from vision.board.layout.terrain import read_hex_layout
-
-        left, top = 940, 198
-        with Image.open(NATIONAL_FIXTURES / "full-00h30m29s.png") as source:
-            report = read_hex_layout(png(source.crop((left, top, 1753, 944))))
-        self.assertEqual(report["status"], "aligned")
-        self.assertEqual(tuple(tile["terrain"] for tile in report["tiles"]), NATIONAL_TERRAIN)
-        # Compare one visible token from each row. Tokens are placed by hand.
-        centers = {"T11": (1185, 327), "T24": (1562, 462), "T31": (1047, 581),
-                   "T44": (1557, 699), "T53": (1497, 838)}
-        for tile in report["tiles"]:
-            if tile["id"] in centers:
-                expected_x, expected_y = centers[tile["id"]]
-                x, y = tile["frame_xy"]
-                self.assertLess((x + left - expected_x) ** 2 + (y + top - expected_y) ** 2, 25 ** 2)
-
-    def test_championship_crops_match_reviewed_terrain(self):
-        from vision.board.layout.terrain import read_hex_layout
-        from vision.frame.locator import locate_board
-        from PIL import Image
-
-        calibration = json.loads((CHAMPIONSHIP_FIXTURES / "board-calibration.json").read_text())
-        expected = [terrain for terrain, _ in calibration["tiles"]]
-        for path in sorted(CHAMPIONSHIP_FIXTURES.glob("*.jpg")):
-            with self.subTest(image=path.name):
-                bounds = locate_board(path.read_bytes())[1]
-                with Image.open(path) as image:
-                    report = read_hex_layout(png(image.crop(bounds)))
-                self.assertEqual(report["status"], "aligned")
-                self.assertEqual([tile["terrain"] for tile in report["tiles"]], expected)
-                self.assertEqual(len(report["intersections"]), 54)
-                self.assertEqual(len(report["edges"]), 72)
-                if path.name == calibration["reference_image"]:
-                    for tile, (x, y) in zip(report["tiles"], calibration["reference_centers"]):
-                        cx, cy = tile["frame_xy"]
-                        self.assertLess((cx + bounds[0] - x) ** 2 + (cy + bounds[1] - y) ** 2, 10 ** 2)
-
     def test_rotated_setup_projects_hexes_and_leaves_a_glared_tile_unknown(self):
         from PIL import Image, ImageDraw
         from vision.board.layout.terrain import read_hex_layout
@@ -141,3 +73,24 @@ class HexLayoutTests(unittest.TestCase):
         self.assertEqual(read_hex_layout(png(image))["tiles"], [])
         ImageDraw.Draw(image).rectangle((30, 40, 370, 340), fill="#b38439")
         self.assertEqual(read_hex_layout(png(image))["status"], "alignment_failed")
+
+
+    def test_near_tied_orientation_relabels_one_physical_grid(self):
+        import cv2
+        import numpy as np
+        from PIL import Image
+
+        from vision.board.layout.terrain import read_hex_layout
+        from vision.tests.board_sample import BoardSample
+
+        image = BoardSample().image
+        rotation = cv2.getRotationMatrix2D((310, 310), 29, .92)
+        pixels = cv2.warpAffine(np.asarray(image), rotation, image.size, borderValue=(76, 77, 79))
+        data = png(Image.fromarray(pixels))
+        default = read_hex_layout(data)
+        self.assertTrue(default["alternate_orientation_available"])
+        alternate = read_hex_layout(data, orientation=1)
+        a, b = (np.array(list(layout["intersections"].values())) for layout in (default, alternate))
+        distances = np.linalg.norm(a[:, None] - b, axis=2)
+        self.assertLess(float(distances.min(axis=1).max()), 1e-6)
+        self.assertGreater(float(np.linalg.norm(a[0] - b[0])), 30)

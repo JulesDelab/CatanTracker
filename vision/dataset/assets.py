@@ -1,5 +1,6 @@
 """Keep one verified physical copy of each selected image."""
 
+from contextlib import nullcontext
 import json
 from hashlib import sha256 as digest
 from pathlib import Path
@@ -51,7 +52,7 @@ def image_path(db, row):
 
 
 def select_image(db, frame_id):
-    with transaction(db):
+    with nullcontext() if db.in_transaction else transaction(db):
         row = db.execute("SELECT * FROM frames WHERE id=?", (frame_id,)).fetchone()
         if row is None:
             raise ValueError("Unknown frame.")

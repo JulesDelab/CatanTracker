@@ -1,9 +1,6 @@
 """Learn the player masks from a clear frame of completed opening placements."""
 
 from hashlib import sha256
-import json
-
-from ...reporting.artifacts import exclusive_refresh, write_json
 from ..pixels import gaussian_blur
 from .reader import colored_pieces
 
@@ -53,18 +50,13 @@ def aligned_board_pixels(image, reference, transform, intersections, tile_width)
     left, top = np.maximum(0, np.floor(points.min(axis=0)).astype(int) - padding)
     right, bottom = np.minimum(image.shape[:2][::-1], np.ceil(points.max(axis=0)).astype(int) + padding + 1)
     region = np.s_[top:bottom, left:right]
-    inverse = transform.inverse()
-    # Map scanline batches so full-resolution uploads do not require a dense
-    # coordinate grid for the entire board at once.
-    baseline = np.empty_like(image[region])
-    valid = np.empty(baseline.shape[:2], dtype=bool)
-    for start in range(top, bottom, 128):
-        stop = min(start + 128, bottom)
-        rows = slice(start - top, stop - top)
-        points = np.stack(np.meshgrid(np.arange(left, right), np.arange(start, stop)), axis=-1)
-        x, y = np.moveaxis(np.rint(inverse(points)).astype(int), -1, 0)
-        valid[rows] = (y >= 0) & (y < reference.shape[0]) & (x >= 0) & (x < reference.shape[1])
-        baseline[rows] = reference[y.clip(0, reference.shape[0] - 1), x.clip(0, reference.shape[1] - 1)]
+    import cv2
+
+    to_crop = np.array([[1, 0, -left], [0, 1, -top], [0, 0, 1]])
+    matrix = to_crop @ transform.matrix
+    size = int(right - left), int(bottom - top)
+    baseline = cv2.warpPerspective(reference.astype(np.float32), matrix, size).round().astype(image.dtype)
+    valid = cv2.warpPerspective(np.full(reference.shape[:2], 255, np.uint8), matrix, size) == 255
     return region, baseline, valid
 
 
@@ -96,12 +88,6 @@ def foreground_pixels(target, baseline, valid, tile_width, *, allow_tile_shift=F
     return changed
 
 
-def board_foreground(image, reference, transform, intersections, tile_width, *, allow_tile_shift=False):
-    """Compare the piece area against the aligned empty board under the same camera."""
-    region, baseline, valid = aligned_board_pixels(image, reference, transform, intersections, tile_width)
-    return region, foreground_pixels(image[region], baseline, valid, tile_width, allow_tile_shift=allow_tile_shift)
-
-
 def smoothed_difference(target, baseline, valid, tile_width):
     """Blur both aligned images before measuring change."""
     import numpy as np
@@ -123,7 +109,20 @@ def smoothed_difference(target, baseline, valid, tile_width):
     return target, np.where(valid, difference, 0)
 
 
-def learn_colors(image, foreground, intersections, lines, width, players, *, strict_neutrals=False, evidence=None):
+def measure_color(name, samples):
+    import numpy as np
+
+    rgb = np.median([np.median(sample, axis=0) for sample in samples], axis=0).round().astype(int)
+    center = color_features(rgb)
+    variation = max(float(np.quantile(np.linalg.norm(color_features(sample) - center, axis=1), .80))
+                    for sample in samples)
+    if variation > 32 or not valid_measured_color(name, rgb.tolist()):
+        return None
+    return {"rgb": rgb.tolist(), "radius": round(max(16, variation + 8), 2)}
+
+
+def learn_colors(image, foreground, intersections, lines, width, players, *, strict_neutrals=False, evidence=None,
+                 seen=None, confirmation_frames=2):
     import numpy as np
 
     region, changed = foreground
@@ -136,6 +135,26 @@ def learn_colors(image, foreground, intersections, lines, width, players, *, str
     buildings, roads = colored_pieces(image, masks, intersections, lines, width, samples=samples)
     if evidence is not None:
         evidence.update(buildings=len(buildings), roads=len(roads), expected=2 * players)
+    if seen is not None:
+        by_vertex = {piece["vertex_id"]: piece["color"] for piece in buildings}
+        for road in roads:
+            endpoints = set(road["vertex_ids"]) & by_vertex.keys()
+            if len(endpoints) != 1:
+                continue
+            vertex, = endpoints
+            edge, color = road["edge_id"], road["color"]
+            if by_vertex[vertex] == color and (entry := measure_color(color, (samples[vertex], samples[edge]))):
+                key = f"{vertex}/{edge}"
+                previous = seen.get(key, {})
+                count = previous["count"] + 1 if previous.get("color") == color else 1
+                seen[key] = {"color": color, "count": count, "measurement": entry}
+        confirmed = {}
+        for entry in sorted(seen.values(), key=lambda item: item["count"]):
+            if entry["count"] >= confirmation_frames:
+                confirmed[entry["color"]] = entry["measurement"]
+        evidence["confirmed_colors"] = sorted(confirmed)
+        evidence["expected_colors"] = players
+        return confirmed if len(confirmed) == players and separated(confirmed) else None
     if len(buildings) != 2 * players or len(roads) != 2 * players:
         return None
 
@@ -159,19 +178,16 @@ def learn_colors(image, foreground, intersections, lines, width, players, *, str
         vertices = [vertex for vertex, color in by_vertex.items() if color == name]
         if len(vertices) != 2:
             return None
-        evidence = [samples[location] for vertex in vertices for location in (vertex, paired[vertex])]
-        rgb = np.median([np.median(sample, axis=0) for sample in evidence], axis=0).round().astype(int)
-        center = color_features(rgb)
-        variation = max(float(np.quantile(np.linalg.norm(color_features(sample) - center, axis=1), .80))
-                        for sample in evidence)
-        if variation > 32 or not valid_measured_color(name, rgb.tolist()):
+        measurements = [samples[location] for vertex in vertices for location in (vertex, paired[vertex])]
+        entry = measure_color(name, measurements)
+        if entry is None:
             return None
-        colors[name] = {"rgb": rgb.tolist(), "radius": round(max(16, variation + 8), 2)}
+        colors[name] = entry
     return colors if separated(colors) else None
 
 
 def opening_palette(colors, reference_digest, image_bytes):
-    return {"schema_version": 1, "calibration_sha256": reference_digest,
+    return {"schema_version": 2, "reference_revision": reference_digest,
             "opening_frame_sha256": sha256(image_bytes).hexdigest(), "colors": colors}
 
 
@@ -184,26 +200,10 @@ def separated(colors):
                for i, a in enumerate(entries) for j, b in enumerate(entries[:i]))
 
 
-def load_palette(path):
-    palette = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(palette, dict) or not isinstance(palette.get("colors"), dict):
-        raise ValueError("The player palette needs a colors object")
-    return palette
-
-
-def save_palette(path, palette):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive_refresh(path.with_name(f"{path.name}.lock")):
-        if not path.exists():
-            write_json(path, palette)
-        elif load_palette(path) != palette:
-            raise ValueError("A different opening palette has already been saved at this path")
-
-
-def validate_palette(palette, calibration_digest):
-    if (not isinstance(palette, dict) or palette.get("schema_version") != 1
-            or palette.get("calibration_sha256") != calibration_digest):
-        raise ValueError("The player palette belongs to a different board calibration")
+def validate_palette(palette, reference_digest):
+    if (not isinstance(palette, dict) or palette.get("schema_version") != 2
+            or palette.get("reference_revision") != reference_digest):
+        raise ValueError("The player palette belongs to a different Setup reference")
     colors = palette.get("colors")
     if not isinstance(colors, dict) or len(colors) not in PLAYER_COUNTS or set(colors) - set(PLAYER_COLORS):
         raise ValueError("The player palette needs measured colors for three or four players")

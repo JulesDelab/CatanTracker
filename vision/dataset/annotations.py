@@ -52,7 +52,7 @@ def materialize_pending(db, frame_id, model):
 
 
 def save_review(db, frame_id, text, reviewer, allow_empty=False, notes="", *, model=None,
-                source_revision=None, replace_external=False):
+                source_revision=None, replace_external=False, proposal_review=None):
     if not isinstance(reviewer, str) or not reviewer.strip():
         raise ValueError("Reviewer is required")
     boxes = parse_yolo(text)
@@ -80,14 +80,19 @@ def save_review(db, frame_id, text, reviewer, allow_empty=False, notes="", *, mo
                     and not replace_external):
                 raise ValueError("The label file has external edits. Import them before saving.")
         fields = (normalized, reviewer.strip(), notes, int(not boxes), source_revision)
+        previous_proposals = (db.execute("SELECT run_id,decisions FROM annotation_proposal_reviews WHERE revision_id=?",
+                                         (previous["id"],)).fetchone() if previous else None)
         if model and previous and fields == tuple(previous[k] for k in
-                ("yolo_text", "reviewer", "notes", "reviewed_empty", "source_revision_id")):
+                ("yolo_text", "reviewer", "notes", "reviewed_empty", "source_revision_id")) and (
+                    tuple(previous_proposals) if previous_proposals else None) == proposal_review:
             revision_id = previous["id"]
         else:
             revision_id = db.execute(
                 "INSERT INTO annotation_revisions (frame_id,annotation_set_id,class_map_version,created_at,"
                 "yolo_text,reviewer,notes,reviewed_empty,source_revision_id) VALUES (?,?,?,?,?,?,?,?,?)",
                 (frame_id, annotation_set, CLASS_MAP, now(), *fields)).lastrowid
+            if proposal_review is not None:
+                db.execute("INSERT INTO annotation_proposal_reviews VALUES (?,?,?)", (revision_id, *proposal_review))
         if model:
             db.execute("INSERT INTO pending_labels VALUES (?,?,?)", (frame_id, annotation_set, revision_id))
         else:

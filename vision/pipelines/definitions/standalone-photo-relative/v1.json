@@ -1,0 +1,28 @@
+{
+  "id": "standalone-photo-relative",
+  "version": 1,
+  "name": "Standalone Photo · Relative colors",
+  "reader": "photo.inspect",
+  "stages": [
+    "locate_regions",
+    "rectify_board",
+    "group_tile_colors",
+    "read_numbers",
+    "board_detector",
+    "read_pieces"
+  ],
+  "options": {
+    "preset": "read",
+    "region": "auto",
+    "relative_colors": true
+  },
+  "required_inputs": [],
+  "model_binding": {
+    "option": "weights",
+    "zones": [
+      "board"
+    ]
+  },
+  "result_schema_version": 2,
+  "derived_from": "standalone-photo@2"
+}

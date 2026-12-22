@@ -26,6 +26,9 @@ Desktop.ini
 
 # Raw footage and model weights
 recordings/
+/vision/fixtures/*
+!/vision/fixtures/README.md
+!/vision/fixtures/screenshots.json
 *.mp4
 *.mov
 *.mkv

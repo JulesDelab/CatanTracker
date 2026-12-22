@@ -9,10 +9,12 @@ const filterNames = {none: "No filter", gaussian: "Gaussian", median: "Median", 
 const photoState = {reference: {revision: 0}, source: {revision: 0}};
 const defaults = {
   gaussianKernel: 11, sigma: 1.5, medianKernel: 5,
-  tolerance: 19, change: 28, color: "#839193",
+  tolerance: 19, change: 28, color: "#000000",
   bilateralDiameter: 7, bilateralColor: 25, bilateralSpace: 5,
 };
-let maxBytes;
+const maxBytes = 20 * 1024 * 1024;
+let colorSelected = false;
+let inputRevision = 0;
 let revision = 0;
 let timer;
 let rendering = false;
@@ -43,7 +45,7 @@ function updateControls() {
     if (name === "sigma") display = `${Number(value).toFixed(1)} px`;
     field(`${name}-value`).textContent = display;
   }
-  field("hex-value").textContent = field("color").value.toUpperCase();
+  field("hex-value").textContent = colorSelected ? field("color").value.toUpperCase() : "Choose a color";
   const method = activeFilter();
   for (const name of ["gaussian", "median", "bilateral"]) field(`${name}-controls`).hidden = method !== name;
   field("color-controls").hidden = mode() === "change";
@@ -62,6 +64,8 @@ async function request(path, options) {
 function clearResults() {
   for (const id of previews) {
     field(id).hidden = true;
+    field(id).removeAttribute("src");
+    field(`save-${id}`).removeAttribute("href");
     field(`save-${id}`).hidden = true;
   }
 }
@@ -77,6 +81,7 @@ async function previewPhoto(side) {
   const photo = field(`${side}-photo`);
   const status = field(`${side}-status`);
   photo.hidden = true;
+  photo.removeAttribute("src");
   if (state.url) {
     URL.revokeObjectURL(state.url);
     state.url = null;
@@ -108,19 +113,25 @@ async function previewPhoto(side) {
 }
 
 function changeImage(...sides) {
-  if (!reference.value && mode() !== "color") chooseMode("color");
   clearResults();
   field("pixel-info").textContent = "Click a photo to sample a pixel.";
   for (const side of sides) previewPhoto(side);
   schedule();
-  if (!source.value) notice("Choose a source image to start.");
 }
 
 function schedule() {
   revision += 1;
   updateControls();
   clearTimeout(timer);
-  timer = setTimeout(render, 120);
+  const ready = Boolean(source.value && (mode() === "color" || reference.value)
+    && (mode() === "change" || colorSelected));
+  field("filter-form").querySelector('button[type="submit"]').disabled = !ready;
+  if (ready) timer = setTimeout(render, 120);
+  else {
+    clearResults();
+    notice(!source.value ? "Choose a source image to start."
+      : mode() !== "color" && !reference.value ? "Choose a reference image." : "Choose or sample a color.");
+  }
 }
 
 function currentSettings() {
@@ -129,7 +140,7 @@ function currentSettings() {
     reference: reference.value || null,
     view: field("view").value,
     mode: mode(),
-    color: field("color").value,
+    color: colorSelected ? field("color").value : null,
     clean: field("clean").checked,
     filter: activeFilter(),
     ...Object.fromEntries(sliders.map(name => [name, Number(field(name).value)])),
@@ -137,7 +148,7 @@ function currentSettings() {
 }
 
 async function render() {
-  if (rendering || !source.value) return;
+  if (rendering || field("filter-form").querySelector('button[type="submit"]').disabled) return;
   rendering = true;
   const job = revision;
   const settings = currentSettings();
@@ -193,6 +204,7 @@ function samplePixel(event) {
   const context = canvas.getContext("2d", {willReadFrequently: true});
   context.drawImage(photo, x, y, 1, 1, 0, 0, 1, 1);
   const rgb = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+  colorSelected = true;
   field("color").value = `#${rgb.map(value => value.toString(16).padStart(2, "0")).join("")}`;
   field("pixel-info").textContent = `RGB ${rgb.join(", ")} · (${x}, ${y})`;
   if (mode() === "change") chooseMode(reference.value ? "both" : "color");
@@ -202,6 +214,7 @@ function samplePixel(event) {
 async function upload(input, select) {
   const file = input.files[0];
   if (!file) return;
+  const generation = inputRevision;
   input.disabled = true;
   try {
     if (!file.size || file.size > maxBytes) throw new Error("Choose a PNG or JPEG up to 20 MiB.");
@@ -210,6 +223,7 @@ async function upload(input, select) {
       method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file,
     });
     const {id} = await response.json();
+    if (generation !== inputRevision) return;
     for (const menu of [source, reference]) {
       if (![...menu.options].some(item => item.value === id)) menu.add(new Option(file.name, id));
     }
@@ -224,34 +238,39 @@ async function upload(input, select) {
   }
 }
 
-async function init() {
-  const response = await request("/api/filters/options");
-  const options = await response.json();
-  maxBytes = options.maxBytes;
-  field("runtime").lastChild.textContent = `OpenCV ${options.opencv} · Local`;
-  reference.add(new Option("No reference", ""));
-  for (const {id, name} of options.samples) {
-    source.add(new Option(name, id));
-    reference.add(new Option(name, id));
+field("open-filter-library").addEventListener("click", async () => {
+  const generation = inputRevision;
+  try {
+    const response = await request("/api/filters/options");
+    const options = await response.json();
+    if (generation !== inputRevision) return;
+    field("runtime").lastChild.textContent = `OpenCV ${options.opencv} · Local`;
+    for (const {id, name} of options.samples) {
+      for (const menu of [source, reference]) {
+        if (![...menu.options].some(item => item.value === id)) menu.add(new Option(name, id));
+      }
+    }
+    for (const item of options.settings) addExperiment(item);
+    field("filter-settings").focus();
+  } catch (error) {
+    if (generation === inputRevision) notice(error.message, true);
   }
-  source.disabled = !source.options.length;
-  reference.disabled = false;
-  if (options.samples.some(sample => sample.id === "02h06m42s")) source.value = "02h06m42s";
-  if (options.samples.some(sample => sample.id === "00h30m29s")) reference.value = "00h30m29s";
-  if (!source.value) field("view").value = "full";
-  const menu = field("filter-settings");
-  menu.add(new Option("Choose an experiment", ""));
-  for (const item of options.settings) addExperiment(item);
-  changeImage("reference", "source");
-}
+});
 
 for (const name of sliders) field(name).addEventListener("input", schedule);
 field("color").addEventListener("input", () => {
+  colorSelected = true;
   field("pixel-info").textContent = "Click a photo to sample a pixel.";
   schedule();
 });
-source.addEventListener("change", () => changeImage("source"));
-reference.addEventListener("change", () => changeImage("reference"));
+source.addEventListener("change", () => {
+  ++inputRevision;
+  changeImage("source");
+});
+reference.addEventListener("change", () => {
+  ++inputRevision;
+  changeImage("reference");
+});
 field("view").addEventListener("change", () => changeImage("reference", "source"));
 field("clean").addEventListener("change", schedule);
 for (const radio of document.querySelectorAll('input[name="mode"], input[name="filter"]')) {
@@ -260,31 +279,38 @@ for (const radio of document.querySelectorAll('input[name="mode"], input[name="f
 for (const photo of document.querySelectorAll(".sampleable")) photo.addEventListener("click", samplePixel);
 field("source-file").addEventListener("change", event => upload(event.currentTarget, source));
 field("reference-file").addEventListener("change", event => upload(event.currentTarget, reference));
-field("reset").addEventListener("click", () => {
+function resetFilters() {
+  ++inputRevision;
+  source.value = reference.value = field("filter-settings").value = field("filter-name").value = "";
+  field("view").value = "full";
   for (const [name, value] of Object.entries(defaults)) field(name).value = value;
-  field("filter-gaussian").checked = true;
-  field("clean").checked = false;
-  field("pixel-info").textContent = "Click a photo to sample a pixel.";
-  chooseMode(reference.value ? "both" : "color");
-  schedule();
-});
+  document.querySelector('input[name="filter"][value="none"]').checked = true;
+  field("clean").checked = colorSelected = false;
+  field("filtered-method").textContent = "";
+  chooseMode("color");
+  changeImage("reference", "source");
+}
+field("reset").addEventListener("click", resetFilters);
 
 const experiments = new Map();
 
 function addExperiment(item) {
+  if (experiments.has(item.id)) return;
   experiments.set(item.id, item);
   field("filter-settings").add(new Option(item.name, item.id));
 }
 
 field("filter-settings").addEventListener("change", event => {
   const item = experiments.get(event.target.value);
-  if (!item) return;
+  if (!item) return resetFilters();
+  ++inputRevision;
   const settings = item.settings;
   field("filter-name").value = item.name;
   source.value = settings.source;
   reference.value = settings.reference ?? "";
   field("view").value = settings.view;
-  field("color").value = settings.color;
+  field("color").value = settings.color ?? defaults.color;
+  colorSelected = Boolean(settings.color);
   field("clean").checked = settings.clean;
   for (const name of sliders) field(name).value = settings[name] ?? defaults[name];
   for (const radio of document.querySelectorAll('input[name="mode"], input[name="filter"]')) {
@@ -295,7 +321,8 @@ field("filter-settings").addEventListener("change", event => {
 
 field("filter-form").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!source.value) return notice("Choose a source image to save.", true);
+  if (field("filter-form").querySelector('button[type="submit"]').disabled) return;
+  const generation = inputRevision;
   try {
     const response = await request("/api/filters/settings", {
       method: "POST", headers: {"Content-Type": "application/json"},
@@ -303,6 +330,7 @@ field("filter-form").addEventListener("submit", async event => {
     });
     const item = await response.json();
     addExperiment(item);
+    if (generation !== inputRevision) return;
     field("filter-settings").value = item.id;
     notice(`Saved ${item.name}.`);
   } catch (error) {
@@ -310,4 +338,4 @@ field("filter-form").addEventListener("submit", async event => {
   }
 });
 
-init().catch(error => notice(error.message, true));
+resetFilters();

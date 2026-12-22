@@ -72,7 +72,9 @@ class ModelWorkspaceTests(unittest.TestCase):
             self.assertEqual((second["id"], second["reviewed_empty"]), (val, True))
             self.assertEqual(second["source_revision"], empty if model == "yolo11n" else None)
             label = dataset.parent / "labels" / "train" / f"{first['image_id']}.txt"
-            self.assertEqual(label.read_text().split()[0], label_class)
+            exported = label.read_text().split()
+            self.assertEqual(exported[0], label_class)
+            self.assertEqual(exported, label_path(self.db, train, model).read_text().split())
             label.write_text("0 .5 .5 .1 .1\n")
             with self.assertRaisesRegex(ValueError, "label changed"):
                 checked_dataset(dataset)
@@ -145,7 +147,7 @@ class ModelWorkspaceTests(unittest.TestCase):
                         legacy.executemany("INSERT INTO annotation_revisions VALUES (?,42,?,?,?,'then')",
                                            [(11, "0 .5 .5 .2 .2\n", "Lu", "old"), (17, "", "Iz", "cleared")])
             with closing(connect(path)) as migrated:
-                self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 6)
                 self.assertEqual(status(migrated)["images"], int(populate))
                 self.assertEqual(len(revisions(migrated, 42, "yolo11n")), 0)
                 history = revisions(migrated, 42, LEGACY_SET)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import math
 import sqlite3
@@ -135,6 +135,53 @@ CREATE INDEX frame_origin_image ON frame_origins(frame_id);
 PRAGMA user_version=3;
 """
 
+PROPOSALS = """
+CREATE TABLE dataset_game_references (
+    source_id TEXT PRIMARY KEY REFERENCES sources(id),
+    setup_run TEXT NOT NULL,
+    start_run TEXT
+);
+CREATE TABLE dataset_proposal_runs (
+    id TEXT PRIMARY KEY,
+    frame_id INTEGER NOT NULL REFERENCES frames(id),
+    model TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX dataset_proposal_frame ON dataset_proposal_runs(frame_id,model);
+CREATE TABLE annotation_proposal_reviews (
+    revision_id INTEGER PRIMARY KEY REFERENCES annotation_revisions(id),
+    run_id TEXT NOT NULL REFERENCES dataset_proposal_runs(id),
+    decisions TEXT NOT NULL
+);
+PRAGMA user_version=4;
+"""
+
+GRID_REVIEWS = """
+CREATE TABLE grid_projections (
+    frame_id INTEGER NOT NULL REFERENCES frames(id),
+    setup_run TEXT NOT NULL,
+    sites TEXT NOT NULL,
+    PRIMARY KEY (frame_id,setup_run)
+);
+CREATE TABLE grid_revisions (
+    id INTEGER PRIMARY KEY,
+    frame_id INTEGER NOT NULL,
+    setup_run TEXT NOT NULL,
+    labels TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (frame_id,setup_run) REFERENCES grid_projections(frame_id,setup_run)
+);
+CREATE INDEX grid_history ON grid_revisions(frame_id,setup_run,id DESC);
+PRAGMA user_version=5;
+"""
+
+CROP_WORKFLOWS = """
+ALTER TABLE grid_revisions ADD COLUMN workflow TEXT NOT NULL DEFAULT 'grid-cnn';
+CREATE INDEX crop_history ON grid_revisions(frame_id,setup_run,workflow,id DESC);
+PRAGMA user_version=6;
+"""
 
 @contextmanager
 def transaction(db):
@@ -175,14 +222,13 @@ def connect(path=None):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     try:
-        if db.execute("PRAGMA user_version").fetchone()[0] != 3:
+        migrations = (SCHEMA, MIGRATION, FRAME_ORIGINS, PROPOSALS, GRID_REVIEWS, CROP_WORKFLOWS)
+        if db.execute("PRAGMA user_version").fetchone()[0] != len(migrations):
             with transaction(db):
                 version = db.execute("PRAGMA user_version").fetchone()[0]
-                scripts = {0: SCHEMA + MIGRATION + FRAME_ORIGINS, 1: MIGRATION + FRAME_ORIGINS,
-                           2: FRAME_ORIGINS, 3: ""}
-                if version not in scripts:
+                if not 0 <= version <= len(migrations):
                     raise ValueError(f"Unsupported database schema: {version}")
-                for statement in scripts[version].split(";"):
+                for statement in "".join(migrations[version:]).split(";"):
                     if statement.strip():
                         db.execute(statement)
     except BaseException:
@@ -208,7 +254,7 @@ def add_source(db, source_id, group, split, kind, locator, title, provenance, re
         if len(video_ids) != 1:
             raise ValueError("Expected exactly one video ID")
         locator = "https://www.youtube.com/watch?v=" + video_ids[0]
-    with transaction(db):
+    with nullcontext() if db.in_transaction else transaction(db):
         existing = db.execute("SELECT split FROM game_groups WHERE id=?", (group,)).fetchone()
         if existing and existing["split"] != split:
             raise ValueError(f"Game group {group} already belongs to {existing['split']}; split leakage blocked")
@@ -282,7 +328,7 @@ def add_frame(db, source, path, timestamp=None, media_id=None, time_basis="provi
         if not media or media["source_id"] != source:
             raise ValueError("Frame and media must have the same source")
     digest = sha256(path)
-    with transaction(db):
+    with nullcontext() if db.in_transaction else transaction(db):
         origin = db.execute("SELECT o.*,f.sha256 FROM frame_origins o JOIN frames f ON f.id=o.frame_id "
                             "WHERE o.path=?", (str(path),)).fetchone()
         metadata = (source, media_id, str(path), timestamp, time_basis, decoded_frame, crop_xyxy)

@@ -6,15 +6,21 @@ import re
 from shutil import copyfile
 
 from ..reporting.artifacts import scratch_directory
+from ..training.split import assign_games
 from .annotations import label_path, materialize_pending, parse_yolo, revisions
 from .assets import image_id, image_path, model_config, selected_image, workspace_for
 from .catalog import CLASSES, CLASS_MAP, LEGACY_SET, SPLITS, frame_origins, frame_rows, now, sha256, transaction
 
 
-def export_model(db, model, version):
+def export_directory(db, model, version):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", version):
         raise ValueError("Use a version with letters, digits, dots, underscores or hyphens.")
-    return export_dataset(db, workspace_for(db) / model / "exports" / version, model=model)
+    return workspace_for(db) / model / "exports" / version
+
+
+def export_model(db, model, version, *, train_percent=None, seed=42):
+    return export_dataset(db, export_directory(db, model, version), model=model,
+                          train_percent=train_percent, seed=seed)
 
 
 def eligible(db, annotation_set, model):
@@ -43,7 +49,7 @@ def eligible(db, annotation_set, model):
         yield row, revision, path
 
 
-def export_dataset(db, destination, *, model=None):
+def export_dataset(db, destination, *, model=None, train_percent=None, seed=42):
     from ..training.runtime import checked_dataset
 
     annotation_set = model_config(model)["annotation_set"] if model else LEGACY_SET
@@ -51,7 +57,8 @@ def export_dataset(db, destination, *, model=None):
     with transaction(db):
         if destination.exists():
             raise ValueError("Export destination already exists; choose a new version directory")
-        inputs = list(eligible(db, annotation_set, model))
+        inputs = [(dict(row), revision, path) for row, revision, path in eligible(db, annotation_set, model)]
+        assign_games([row for row, _, _ in inputs], train_percent, seed)
         splits = {name: sum(row["split"] == name for row, _, _ in inputs) for name in SPLITS}
         for split in ("train", "val"):
             if not splits[split]:
@@ -87,6 +94,7 @@ def export_dataset(db, destination, *, model=None):
             yaml = staging / "data.yaml"
             yaml.write_text(json.dumps(config, indent=2), encoding="utf-8")
             manifest = {"schema_version": 2, "created_at": now(), "classes": CLASSES, "model": model,
+                        "train_percent": train_percent, "split_seed": seed,
                         "annotation_set": annotation_set, "class_map_version": CLASS_MAP, "frames": items}
             (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             checked_dataset(yaml)

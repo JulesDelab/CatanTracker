@@ -3,7 +3,9 @@ const terrain = {
   fields: "#b79942", forest: "#3d704b", pasture: "#7b9758",
   hills: "#a35c42", mountains: "#6c7783", desert: "#bba27e",
 };
-const terrainEmoji = {fields: "🌾", forest: "🌲", pasture: "🐑", hills: "🧱", mountains: "🏔️", desert: "🏜️"};
+const terrainEmoji = {fields: "🌾", forest: "🌲", pasture: "🐑", hills: "🧱", mountains: "⛏️"};
+const resources = {fields: "wheat", forest: "wood", pasture: "sheep", hills: "brick", mountains: "ore", desert: ""};
+export const resourceName = (terrain, unknown = "Unknown") => resources[terrain] ?? unknown;
 
 function line(ctx, first, last, stroke, width) {
   ctx.beginPath();
@@ -34,30 +36,58 @@ function label(ctx, text, [x, y], size, color = "#fff") {
   ctx.fillText(text, x, y);
 }
 
-function road(ctx, endpoints, color, width) {
+const pieceStroke = "#171b20";
+
+function pieceBorder(size) {
+  return Math.max(1, Math.min(2, size * .14));
+}
+
+function road(ctx, endpoints, color, width, pieceSize) {
   const [first, last] = endpoints;
   const shift = (start, end, amount) => start.map((value, i) => value + (end[i] - value) * amount);
-  const a = shift(first, last, .22);
-  const b = shift(last, first, .22);
-  line(ctx, a, b, "#1a1a1b", width + 4);
-  line(ctx, a, b, colors[color] ?? "#fff", width);
+  const a = shift(first, last, .26);
+  const b = shift(last, first, .26);
+  const innerWidth = width * .85;
+  line(ctx, a, b, pieceStroke, innerWidth + 2 * pieceBorder(pieceSize));
+  line(ctx, a, b, colors[color] ?? "#fff", innerWidth);
+}
+
+function cityPath(ctx, x, y, size) {
+  const half = size / 2;
+  const side = size * .6;
+  ctx.moveTo(x - size, y + 2 * side);
+  ctx.lineTo(x - size, y);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x, y - side);
+  ctx.lineTo(x + half, y - 2 * side);
+  ctx.lineTo(x + size, y - side);
+  ctx.lineTo(x + size, y + 2 * side);
+}
+
+function settlementPath(ctx, x, y, size) {
+  const half = size / 2;
+  const side = size * .6;
+  ctx.moveTo(x - half, y + side); // Bottom left
+  ctx.lineTo(x - half, y);        // Middle left
+  ctx.lineTo(x, y - side);       // Top middle
+  ctx.lineTo(x + half, y);        // Middle right
+  ctx.lineTo(x + half, y + side); // Bottom right
 }
 
 function building(ctx, [x, y], type, color, size) {
-  const width = type === "city" ? size * 1.35 : size;
   ctx.fillStyle = colors[color] ?? "#fff";
-  ctx.strokeStyle = "#171b20";
-  ctx.lineWidth = Math.max(1, size * .18);
+  ctx.strokeStyle = pieceStroke;
+  ctx.lineWidth = pieceBorder(size);
   if (!type) {
     circle(ctx, [x, y], size * .45, ctx.fillStyle, ctx.strokeStyle);
     return;
   }
   ctx.beginPath();
-  ctx.moveTo(x - width / 2, y + size * .4);
-  ctx.lineTo(x - width / 2, y - size * .04);
-  ctx.lineTo(x, y - size * .62);
-  ctx.lineTo(x + width / 2, y - size * .04);
-  ctx.lineTo(x + width / 2, y + size * .4);
+  if (type === "city") {
+    cityPath(ctx, x, y, size * 0.65);
+  } else {
+    settlementPath(ctx, x, y, size);
+  }
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -79,7 +109,7 @@ function box(ctx, bounds, text, color, size) {
   label(ctx, text, [left + 2, Math.max(top + size + 3, 0)], size, color);
 }
 
-export function drawPhoto(canvas, image, {bounds, zones, grid, state, detections} = {}) {
+export function drawPhoto(canvas, image, {bounds, zones, grid, state, detections, annotations, locationIds = false} = {}) {
   const [left, top, right, bottom] = bounds ?? [0, 0, image.naturalWidth, image.naturalHeight];
   const width = right - left;
   const height = bottom - top;
@@ -97,10 +127,17 @@ export function drawPhoto(canvas, image, {bounds, zones, grid, state, detections
     box(ctx, coords, name === "tray" ? "Dice tray" : "Board region", name === "tray" ? "#f5c77c" : "#8ed8e8", size);
   }
   if (grid) {
-    for (const {frame_endpoints: [first, last]} of Object.values(grid.edges)) {
-      line(ctx, first, last, "#a9edffb8", Math.max(1, size * .12));
+    ctx.textAlign = "center";
+    for (const [id, {frame_endpoints: [first, last], frame_xy: center}] of Object.entries(grid.edges)) {
+      const stroke = state?.visibility?.[id] === "occluded" ? "#ffd88c" : "#a9edffb8";
+      line(ctx, first, last, stroke, Math.max(1, size * .12));
+      if (locationIds) label(ctx, id, center, size * .65, "#fff1c9");
     }
-    for (const point of Object.values(grid.vertices)) circle(ctx, point, size * .19, "#e4faff");
+    for (const [id, point] of Object.entries(grid.vertices)) {
+      circle(ctx, point, size * .19, "#e4faff");
+      if (locationIds) label(ctx, id, [point[0], point[1] - size * .3], size * .65, "#d8f6ff");
+    }
+    ctx.textAlign = "start";
   }
   if (state?.tiles) {
     for (const tile of state.tiles) {
@@ -108,22 +145,45 @@ export function drawPhoto(canvas, image, {bounds, zones, grid, state, detections
       if (tile.terrain_status) {
         ctx.textAlign = "center";
         label(ctx, [tile.id, tile.number].filter(value => value != null).join(" "), [x, y - size * .5], size);
-        label(ctx, tile.terrain ?? "?", [x, y + size * .6], size);
+        const resource = resourceName(tile.terrain, "?");
+        if (resource) label(ctx, resource, [x, y + size * .6], size);
         ctx.textAlign = "start";
       } else {
         const token = tile.number ?? (tile.number_status === "unknown" ? "?" : "");
         label(ctx, [tile.id, token].filter(Boolean).join(" "), [x - size, y - size * .6], size);
       }
     }
-    if (!grid) {
-      for (const piece of state.roads) road(ctx, piece.frame_endpoints, piece.color, size * .38);
+    if (state.roads) {
+      for (const piece of state.roads) road(ctx, piece.frame_endpoints, piece.color, size * .38, size);
       for (const piece of state.buildings) building(ctx, piece.frame_xy, piece.type, piece.color, size);
-      if (state.robber.frame_xy) robber(ctx, state.robber.frame_xy, size * .80);
+      if (state.robber?.frame_xy) robber(ctx, state.robber.frame_xy, size * .80);
     }
   }
   for (const {class: name, confidence, frame_xyxy} of detections ?? []) {
     box(ctx, frame_xyxy, `${name} ${Math.round(confidence * 100)}%`, "#ffc372", size);
   }
+  for (const item of annotations ?? []) {
+    const [left, top, right, bottom] = item.bounds;
+    const color = item.selected ? "#fff" : item.pending ? "#ffc372" : "#8ed8e8";
+    if (item.pending) ctx.setLineDash([size * .4, size * .25]);
+    box(ctx, item.bounds, item.label, color, size);
+    ctx.setLineDash([]);
+    if (item.selected) {
+      for (const point of [[left, top], [right, top], [left, bottom], [right, bottom]]) {
+        circle(ctx, point, size * .28, color, "#152132");
+      }
+    }
+  }
+}
+
+export function drawTopDown(canvas, image, layout, map) {
+  const [[sx, , tx], [, sy, ty]] = layout.grid_to_top_down;
+  const project = ([x, y]) => [sx * x + tx, sy * y + ty];
+  const tiles = layout.tiles.map(tile => ({...tile, frame_xy: project(map.centers[tile.id])}));
+  const vertices = Object.fromEntries(Object.entries(map.vertices).map(([id, point]) => [id, project(point)]));
+  const edges = Object.fromEntries(Object.entries(map.edges).map(([id, pair]) =>
+    [id, {frame_endpoints: pair.map(project)}]));
+  drawPhoto(canvas, image, {state: {tiles}, grid: {vertices, edges}});
 }
 
 export function drawMap(canvas, state, map, {pieces = true, values = true} = {}) {
@@ -156,7 +216,7 @@ export function drawMap(canvas, state, map, {pieces = true, values = true} = {})
       ctx.font = '22px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", system-ui';
       ctx.fillStyle = "#fff";
       ctx.fillText(emoji, x, symbolY);
-    } else {
+    } else if (tile.terrain !== "desert") {
       label(ctx, "?", [x, symbolY], 18);
     }
     if (showNumber) {
@@ -168,9 +228,10 @@ export function drawMap(canvas, state, map, {pieces = true, values = true} = {})
     label(ctx, tile.id, [x, y + 24], 11, "#fff6e9");
   }
   if (!pieces) return;
-  for (const piece of state.roads) road(ctx, map.edges[piece.edge_id].map(project), piece.color, 7);
-  for (const piece of state.buildings) building(ctx, project(map.vertices[piece.vertex_id]), piece.type, piece.color, 16);
-  if (state.robber.tile_id) {
+  const pieceSize = 16;
+  for (const piece of state.roads) road(ctx, map.edges[piece.edge_id].map(project), piece.color, 7, pieceSize);
+  for (const piece of state.buildings) building(ctx, project(map.vertices[piece.vertex_id]), piece.type, piece.color, pieceSize);
+  if (state.robber?.tile_id) {
     const [x, y] = project(map.centers[state.robber.tile_id]);
     robber(ctx, [x + 25, y + 14], 11);
   }

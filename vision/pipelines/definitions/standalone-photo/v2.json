@@ -1,0 +1,25 @@
+{
+  "id": "standalone-photo",
+  "version": 2,
+  "name": "Standalone Photo",
+  "reader": "photo.inspect",
+  "stages": [
+    "locate_regions",
+    "align_layout",
+    "read_numbers",
+    "board_detector",
+    "read_pieces"
+  ],
+  "options": {
+    "preset": "read",
+    "region": "auto"
+  },
+  "required_inputs": [],
+  "model_binding": {
+    "option": "weights",
+    "zones": [
+      "board"
+    ]
+  },
+  "result_schema_version": 2
+}

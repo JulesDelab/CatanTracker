@@ -2,7 +2,6 @@
 
 import argparse
 import errno
-from hashlib import sha256
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
@@ -13,7 +12,7 @@ from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from ..board.pieces.palette import PLAYER_COUNTS, load_palette, save_palette, validate_palette
+from ..board.pieces.palette import PLAYER_COUNTS
 from ..dataset.catalog import default_db
 from ..frame.images import MAX_BYTES
 from ..pipelines.game import Game
@@ -24,7 +23,6 @@ from .studio_http import StudioHTTP
 
 
 HERE = Path(__file__).resolve().parent
-CHAMPIONSHIP_FIXTURES = HERE.parent / "fixtures" / "championship-2025"
 FILES = {
     "/": (HERE / "static/index.html", "text/html; charset=utf-8"),
     "/styles.css": (HERE / "static/styles.css", "text/css; charset=utf-8"),
@@ -34,7 +32,7 @@ FILES = {
 for route, filename in (("/image", "index.html"), ("/video", "video.html"),
                         ("/algorithms", "algorithms.html"), ("/dataset", "dataset.html")):
     FILES[route] = (HERE / "static" / filename, "text/html; charset=utf-8")
-for name in ("client", "viewer", "dataset", "filters"):
+for name in ("client", "viewer", "dataset", "grid", "filters", "trace", "compare"):
     FILES[f"/{name}.js"] = (HERE / "static" / f"{name}.js", "text/javascript; charset=utf-8")
 
 
@@ -60,34 +58,14 @@ class VisualizerServer(ThreadingHTTPServer):
     allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
     allow_reuse_port = False
 
-    def __init__(self, port, calibrations, weights, *, opening_calibration=None, players=None, palette_path=None,
-                 number_templates=None, catalog=None, workspace=None, definitions_root=DEFINITIONS):
-        self.calibrations = calibrations
+    def __init__(self, port, weights, *, number_templates=None, catalog=None, workspace=None,
+                 definitions_root=DEFINITIONS):
         self.weights = weights
         self.number_templates = number_templates
-        self.opening_calibration = opening_calibration
-        self.opening_bounds = None
-        self.players = players
-        self.palette_path = palette_path
-        self.player_palette = None
         self.game = None
         self.catalog = catalog or default_db()
+        self.open_catalogs = {}
         self.studio = Studio(workspace or VISION / "runs" / "visualizer", definitions_root)
-        if opening_calibration is not None:
-            data = opening_calibration.read_bytes()
-            document = json.loads(data)
-            if not document.get("setup_locked"):
-                raise ValueError("Player colors require a locked empty-board calibration.")
-            self.opening_bounds = document["reference_bounds"]
-            if palette_path is not None and palette_path.resolve() in {
-                opening_calibration.resolve(), (opening_calibration.parent / document["reference_image"]).resolve()
-            }:
-                raise ValueError("Use a separate path for the opening palette.")
-            if palette_path is not None and (palette_path.exists() or players is None):
-                self.player_palette = load_palette(palette_path)
-                validate_palette(self.player_palette, sha256(data).hexdigest())
-                if players is not None and len(self.player_palette["colors"]) != players:
-                    raise ValueError("The saved palette has a different player count.")
         self.detector_missing = [name for name in ("ultralytics", "torch", "cv2", "numpy") if find_spec(name) is None]
         self.running = Lock()
         self.filter_work = Lock()
@@ -101,11 +79,7 @@ class VisualizerServer(ThreadingHTTPServer):
 
     def options(self):
         return {
-            "calibrations": [{"id": key, "name": "2025 Championship" if path == CHAMPIONSHIP_FIXTURES / "board-calibration.json"
-                              else path.name} for key, path in self.calibrations.items()],
             "weights": [{"id": key, "name": path.name, "path": str(path)} for key, path in self.weights.items()],
-            "opening_calibration": next((key for key, path in self.calibrations.items()
-                                         if path == self.opening_calibration), None),
             "detector_missing": self.detector_missing,
             "max_bytes": MAX_BYTES,
         }
@@ -217,7 +191,7 @@ class VisualizerHandler(StudioHTTP, BaseHTTPRequestHandler):
         if (image is not None and game is not None and query.get("game", [""])[0] == current_id
                 and query.get("stage", [""])[0] == game.stage):
             weights = self.get_weights(query.get("weights", [""])[0]) if game.stage == "gameplay" else None
-            run = run_frame("photo-game@1", image, context=game,
+            run = run_frame("photo-game@2", image, context=game,
                             options=dict(weights=weights, number_templates=self.server.number_templates,
                                          players=game.players))
             next_game, result, issue = run.context, preview_result(run), run.issue
@@ -253,31 +227,14 @@ class VisualizerHandler(StudioHTTP, BaseHTTPRequestHandler):
         region = option("region", "auto")
         if preset not in {"find", "layout", "read", "detect"} or region not in {"auto", "full", "manual"}:
             raise ValueError("Select a supported preset and board region.")
-        calibration_id = option("calibration")
-        opening = self.server.opening_calibration
-        calibration = self.server.calibrations.get(calibration_id) if calibration_id else opening
-        if calibration_id and calibration is None:
-            raise ValueError("The selected calibration is unavailable.")
         weights = self.get_weights(option("weights"), required=preset == "detect")
         manual_board = bounds(option("board")) if region == "manual" else None
-        uses_opening = opening is not None and calibration == opening
-        if uses_opening and region == "auto":
-            region, manual_board = "manual", self.server.opening_bounds
         tray_input = option("tray", "auto" if preset == "find" and region == "auto" else "skip")
         tray = bounds(tray_input) if tray_input not in {"auto", "full", "skip", ""} else None
-        palette = self.server.player_palette if uses_opening else None
-        run = run_frame("standalone-photo@1", image, options=dict(
+        run = run_frame("standalone-photo@2", image, options=dict(
             preset=preset, region=region, manual_board=manual_board, tray=tray, find_tray=tray_input == "auto",
-            full_tray=tray_input == "full", calibration=calibration, weights=weights, player_palette=palette,
-            opening_players=self.server.players if uses_opening and palette is None else None,
-            review_path=CHAMPIONSHIP_FIXTURES / "mid-review.json", number_templates=self.server.number_templates))
-        payload = preview_result(run)
-        learned = payload.get("board", {}).get("player_palette")
-        if uses_opening and palette is None and learned is not None:
-            if self.server.palette_path is not None:
-                save_palette(self.server.palette_path, learned)
-            self.server.player_palette = learned
-        return payload
+            full_tray=tray_input == "full", weights=weights, number_templates=self.server.number_templates))
+        return preview_result(run)
 
 
 def main(default_port=8765, initial_path=""):
@@ -286,35 +243,16 @@ def main(default_port=8765, initial_path=""):
     parser.add_argument("--catalog", type=Path, help="Open a specific SQLite catalog")
     parser.add_argument("--workspace", type=Path, help="Directory for development results and filter settings")
     parser.add_argument("--definitions", type=Path, default=DEFINITIONS, help="Directory containing versioned pipelines")
-    parser.add_argument("--calibration", type=Path, action="append", default=[],
-                        help="Add a local calibration JSON with its reference image beside it. Repeat as needed.")
     parser.add_argument("--weights", type=Path, action="append", default=[],
                         help="Add a trusted local Catan-trained .pt checkpoint. Repeat as needed.")
-    parser.add_argument("--players", type=int, choices=PLAYER_COUNTS,
-                        help="Learn colors on the first clear, complete opening frame for this player count.")
-    parser.add_argument("--player-colors", type=Path, help="Load or save this game's opening palette.")
     parser.add_argument("--number-templates", type=Path, help="Read printed numbers using a local token template file.")
     args = parser.parse_args()
     try:
-        sample_calibration = CHAMPIONSHIP_FIXTURES / "board-calibration.json"
-        calibration_paths = [sample_calibration, *args.calibration] if sample_calibration.is_file() else args.calibration
-        calibrations = local_files(calibration_paths, ".json")
         weights = local_files([*sorted((VISION / "models").glob("*/weights/*.pt")),
                                *sorted((VISION / "lab" / "models").glob("*.pt")), *args.weights], ".pt")
-        number_templates = None
-        if args.number_templates is not None:
-            from ..board.layout.setup import load_templates
-
-            number_templates = load_templates(args.number_templates)
-        opening = None
-        if args.players is not None or args.player_colors is not None:
-            if len(args.calibration) != 1:
-                raise ValueError("Use one locked --calibration for the player's opening palette.")
-            opening = args.calibration[0].resolve(strict=True)
-        with VisualizerServer(args.port, calibrations, weights, opening_calibration=opening,
-                              players=args.players, palette_path=args.player_colors,
-                              number_templates=number_templates, catalog=args.catalog, workspace=args.workspace,
-                              definitions_root=args.definitions) as server:
+        number_templates = args.number_templates.resolve(strict=True) if args.number_templates else None
+        with VisualizerServer(args.port, weights, number_templates=number_templates,
+                              catalog=args.catalog, workspace=args.workspace, definitions_root=args.definitions) as server:
             print(f"Catan Vision is running at http://127.0.0.1:{server.server_port}{initial_path}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

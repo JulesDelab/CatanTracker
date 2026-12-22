@@ -5,8 +5,8 @@ from io import BytesIO
 import numpy as np
 from PIL import Image, ImageOps
 
-from ..geometry import CORNER_OFFSETS, board_grid, image_geometry, pixel_point
-from .outline import board_units, fit_outline, project
+from ..geometry import BoardTransform, board_grid, grid_geometry
+from .outline import GRID_SCALE, board_units, fit_outline, rotate
 
 
 TERRAINS = ("fields", "forest", "pasture", "hills", "mountains", "desert")
@@ -54,9 +54,9 @@ SECTOR_POINTS = (np.stack((np.cos(SECTOR_ANGLES), np.sin(SECTOR_ANGLES)), axis=-
                  * np.linspace(.41, .70, 7)[None, :, None, None])
 
 
-def sample_colors(pixels, centers, parameters):
-    samples = board_units(centers)[:, None, None, None, :] + SECTOR_POINTS
-    x, y = np.moveaxis(np.rint(project(samples, parameters)).astype(int), -1, 0)
+def sample_colors(pixels, centers, transform, points=SECTOR_POINTS):
+    samples = board_units(centers)[:, None, None, None, :] + points
+    x, y = np.moveaxis(np.rint(transform(samples / GRID_SCALE + (0, 6))).astype(int), -1, 0)
     height, width = pixels.shape[:2]
     visible = np.all((x >= 0) & (x < width) & (y >= 0) & (y < height), axis=(2, 3))
     rgb = np.median(pixels[np.clip(y, 0, height - 1), np.clip(x, 0, width - 1)], axis=(2, 3))
@@ -88,39 +88,86 @@ def read_color(distance, readable):
             "supporting_sectors": count}
 
 
-def read_hex_layout(image_bytes, bounds=None):
-    """Return a projected grid and color readings in EXIF-oriented input pixels.
+def outline_transform(image, result, orientation, refine_corners):
+    left, top, right, bottom = result["frame_xyxy"]
+    crop = image.crop((left, top, right, bottom))
+    crop.thumbnail((384, 384), Image.Resampling.LANCZOS)
+    scale = np.array([(right - left) / crop.width, (bottom - top) / crop.height])
+    parameters, score = fit_outline(crop)
+    result["outline_agreement"] = round(score, 3)
+    if parameters is None:
+        return None
 
-    The input is an overhead crop containing all 19 land hexes and some
-    visible separation from the surrounding area. A supplied bounds can
-    select that crop out of a larger image.
-    """
+    angle, sx, sy, shear, tx, ty, px, py = parameters
+    # Convert the outline's rotated, centered coordinates to the canonical grid.
+    # The alternate is one of the other five equivalent rotations of the same footprint.
+    choices = abs(angle) >= np.deg2rad(24)
+    if orientation and not choices:
+        raise ValueError("The alternate orientation is available when the Setup rows are nearly tied.")
+    if orientation:
+        angle += -np.pi / 3 if angle > 0 else np.pi / 3
+    linear = rotate(np.eye(2), angle).T @ np.diag(GRID_SCALE)
+    centered = np.column_stack((linear, -linear @ (0, 6)))
+    denominator = np.array([px, py]) @ centered + (0, 0, 1)
+    matrix = np.stack(((sx * centered[0] + shear * centered[1] + tx * denominator) * scale[0]
+                       + (left + (scale[0] - 1) / 2) * denominator,
+                       (sy * centered[1] + ty * denominator) * scale[1]
+                       + (top + (scale[1] - 1) / 2) * denominator,
+                       denominator))
+    transform = BoardTransform(matrix)
+    refined = 0
+    if refine_corners:
+        from ..registration import corner_refinement, valid_projection
+
+        transform, refined = corner_refinement(np.asarray(image), transform)
+        unit = np.linalg.norm(transform((2, 6)) - transform((0, 6)))
+        if not valid_projection(transform, unit, image.height, image.width, full=True):
+            return None
+    result.update(alternate_orientation_available=bool(choices), refined_corners=refined)
+    return transform
+
+
+def read_hex_layout(image_bytes, bounds=None, *, orientation=0, refine_corners=False,
+                    relative_colors=False, evidence=None):
+    """Read a full board and return all geometry in EXIF-oriented input pixels."""
     with Image.open(BytesIO(image_bytes)) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
     left, top, right, bottom = bounds if bounds is not None else (0, 0, *image.size)
     if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
         raise ValueError("The board crop extends outside the image")
-    crop = image.crop((left, top, right, bottom))
-    crop.thumbnail((384, 384), Image.Resampling.LANCZOS)
-    scale = np.array([(right - left) / crop.width, (bottom - top) / crop.height])
-    parameters, score = fit_outline(crop)
-    result = {"status": "alignment_failed", "frame_xyxy": [left, top, right, bottom],
-              "outline_agreement": round(score, 3), "tiles": []}
-    if parameters is None:
-        return result
+    if type(orientation) is not int or orientation not in (0, 1):
+        raise ValueError("Choose the recommended or alternate Setup orientation.")
+    result = {"status": "alignment_failed", "frame_xyxy": [left, top, right, bottom], "tiles": []}
+    pixels = np.asarray(image)
+    fit = None
+    if relative_colors:
+        from .rectify import TOP_DOWN, fit_frame, rectify
+        from .relative import GROUP_POINTS, group_colors
 
-    def frame_points(points):
-        return (project(board_units(points), parameters) + .5) * scale - .5 + (left, top)
-
-    grid, vertices, edges = board_grid()
-    intersections, lines = image_geometry(frame_points, vertices, edges)
-    rgb, visible = sample_colors(np.asarray(crop), [center for _, center in grid], parameters)
-    usable = visible & (rgb.max(axis=-1) >= 55)
-    distances = color_distances(rgb, usable)
-    for (tile_id, (x, y)), distance, readable in zip(grid, distances, usable):
-        corners = [(x + dx, y + dy) for dx, dy in CORNER_OFFSETS]
-        result["tiles"].append({"id": tile_id, "frame_xy": pixel_point(frame_points((x, y))),
-                                "frame_polygon": [pixel_point(point) for point in frame_points(corners)],
-                                **read_color(distance, readable)})
-    result.update(status="aligned", intersections=intersections, edges=lines)
+        fit = fit_frame(pixels, result["frame_xyxy"], orientation)
+    if fit:
+        transform, choices, supported = fit
+        result.update(alternate_orientation_available=choices, supported_seams=supported)
+    else:
+        transform = outline_transform(image, result, orientation, refine_corners)
+        if transform is None:
+            return result
+    grid, _, _ = board_grid()
+    tiles, intersections, lines = grid_geometry(transform)
+    centers = [center for _, center in grid]
+    if relative_colors:
+        warped = rectify(pixels, transform)
+        rgb, visible = sample_colors(warped, centers, TOP_DOWN, GROUP_POINTS)
+        readings, result["color_groups"] = group_colors(rgb, visible)
+        result["grid_to_top_down"] = TOP_DOWN.matrix.tolist()
+        if isinstance(evidence, dict):
+            evidence["top_down"] = Image.fromarray(warped)
+    else:
+        rgb, visible = sample_colors(pixels, centers, transform)
+        usable = visible & (rgb.max(axis=-1) >= 55)
+        readings = [read_color(d, u) for d, u in zip(color_distances(rgb, usable), usable)]
+    for (tile_id, _), reading in zip(grid, readings):
+        result["tiles"].append({"id": tile_id, **tiles[tile_id], **reading})
+    result.update(status="aligned", intersections=intersections, edges=lines, grid_to_frame=transform.matrix.tolist(),
+                  orientation=orientation)
     return result

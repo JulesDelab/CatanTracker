@@ -4,7 +4,7 @@
 
 Make passive observation reliable and practical: camera coverage, compute, lighting, mounting, power and optional sensors. The user wants maximum useful tracking with minimal player effort, so equipment should reduce the need for logging or confirmations.
 
-This part includes mechanical and optical integration even if no custom circuit is needed. Begin with temporary capture experiments, then choose dedicated parts from measurements. See the [overall plan](../README.md) and [vision plan](../vision/README.md).
+This part includes mechanical and optical integration even if no custom circuit is needed. Begin with temporary capture experiments, then choose dedicated parts from measurements. See the [overall plan](../README.md) and [vision plan](../vision/PLAN.md#first-implementation-from-one-camera).
 
 Dice and the full board, including numbered terrain, colored settlements and cities, placements, upgrades, and the robber, must be observable in the initial setup. The webcam feeds recognition during play. Measure capture-to-event delay and sustained processing on the prototype PC, then time recap publication at session end. Allow time before play to tune camera position and lighting.
 

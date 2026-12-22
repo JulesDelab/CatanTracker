@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 from threading import Lock
+from time import perf_counter
 from types import SimpleNamespace
 
 from ..board.pieces.buildings import template_inputs
@@ -21,13 +22,18 @@ DEFINITIONS = Path(__file__).with_name("definitions")
 SAVE_LOCK = Lock()
 SNAPSHOT_DEFAULTS = dict(
     board=None, tray=None, locate_board=False, locate_tray=False, read_pieces=False, read_hexes=False,
-    calibration=None, legacy_piece_colors=False, building_templates=None, review=None, weights=None,
-    size=640, device="cpu", confidence=.25, learn_player_colors=None,
+    legacy_piece_colors=False, building_templates=None, weights=None,
+    size=640, device="cpu", confidence=.25,
 )
 PHOTO_DEFAULTS = {key: parameter.default for key, parameter in signature(photo.inspect).parameters.items()
-                  if key not in {"image", "evidence"} and parameter.default is not parameter.empty}
+                  if key not in {"image", "evidence", "orientation", "refine_corners"} and parameter.default is not parameter.empty}
 PHOTO_DEFAULTS.update(preset="read", region="auto")
-PATH_OPTIONS = {"calibration", "review", "review_path", "building_templates", "weights"}
+PATH_OPTIONS = {"building_templates", "weights"}
+RETIRED_INPUTS = {"calibration", "calibration_path", "review", "review_path", "player_palette",
+                  "opening_players", "learn_player_colors", "player_colors",
+                  "history_frame", "history_frames", "history_paths"}
+RETIRED_STAGES = {"align_reference", "apply_exact_image_review", "compare_review",
+                  "align_setup", "compare_opening"}
 KEEP_BINDING = object()
 
 
@@ -38,6 +44,7 @@ class FrameRun:
     context: object
     provenance: dict
     issue: str | None = None
+    processing_ms: float | None = None
 
 
 def definition_files(root, name):
@@ -67,11 +74,27 @@ def definitions(root=DEFINITIONS):
             for version in sorted(definition_files(root, folder.name))]
 
 
+def is_executable(definition):
+    if (RETIRED_INPUTS.intersection(definition["required_inputs"])
+            or RETIRED_INPUTS.intersection(definition["options"])
+            or RETIRED_STAGES.intersection(definition["stages"])):
+        return False
+    reader = definition["reader"]
+    return reader == "snapshot.read_snapshot" or (
+        reader in {"photo.inspect", "game.Game.inspect"} and definition.get("result_schema_version") == 2)
+
+
+def require_executable(definition):
+    if not is_executable(definition):
+        raise ValueError("This pipeline is historical. Select a current pipeline and source.")
+
+
 def save_definition(root, source, pipeline_id, name, options, *, checkpoint=KEEP_BINDING):
     if not isinstance(name, str) or not name.strip() or len(name) > 100:
         raise ValueError("Enter a name of up to 100 characters.")
     with SAVE_LOCK:
         source = load_definition(source, root)
+        require_executable(source)
         files = definition_files(root, pipeline_id)
         if files and pipeline_id != source["id"]:
             raise ValueError("Choose an unused ID for a duplicate.")
@@ -101,13 +124,15 @@ def save_definition(root, source, pipeline_id, name, options, *, checkpoint=KEEP
 
 
 def options_for(definition, options):
+    require_executable(definition)
     reader = definition["reader"]
     if reader == "photo.inspect":
         defaults = PHOTO_DEFAULTS
     elif reader == "snapshot.read_snapshot":
         defaults = SNAPSHOT_DEFAULTS
     elif reader == "game.Game.inspect":
-        defaults = dict(players=4, weights=None, number_templates=None)
+        defaults = dict(players=4, weights=None, number_templates=None, orientation=0, foreground_threshold=28,
+                        relative_colors=False)
     else:
         raise ValueError(f"Unsupported reader: {reader}")
     effective = {**defaults, **definition["options"], **(options or {})}
@@ -116,11 +141,11 @@ def options_for(definition, options):
         effective["weights"] = Path(binding["checkpoint"])
     if unknown := effective.keys() - defaults.keys():
         raise ValueError(f"Unsupported pipeline options: {', '.join(sorted(unknown))}")
+    if isinstance(effective.get("number_templates"), str):
+        effective["number_templates"] = Path(effective["number_templates"])
     for key in effective.keys() & PATH_OPTIONS:
         if effective[key] is not None:
             effective[key] = Path(effective[key])
-    if "calibration" in definition["required_inputs"] and effective["calibration"] is None:
-        raise ValueError("This pipeline requires a calibration file.")
     return effective
 
 
@@ -137,75 +162,103 @@ def identity(value):
     return sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def provenance_for(definition, image, effective, before, after, history_paths, history_frames):
+def number_bank(value):
+    if isinstance(value, Path):
+        from ..board.layout.setup import load_templates
+
+        return load_templates(value)
+    return value
+
+
+def option_provenance(key, value):
+    if isinstance(value, Path):
+        return str(value.resolve())
+    if key == "number_templates" and value is not None:
+        import numpy as np
+
+        digest = sha256()
+        for number, masks in sorted(value.items()):
+            digest.update(f"{number}:{len(masks)}:".encode("ascii"))
+            for mask in masks:
+                pixels = np.asarray(mask, dtype=np.uint8)
+                digest.update(f"{pixels.shape}:".encode("ascii"))
+                digest.update(pixels.tobytes())
+        return {"sha256": digest.hexdigest(), "numbers": sorted(value)}
+    return value
+
+
+def provenance_for(definition, image, effective, before, after):
     paths = [value for value in effective.values() if isinstance(value, Path) and value.is_file()]
-    if calibration := effective.get("calibration"):
-        calibration_doc = json.loads(calibration.read_text(encoding="utf-8"))
-        paths.append(calibration.parent / calibration_doc["reference_image"])
     if templates := effective.get("building_templates"):
         paths.extend(template_inputs(templates))
-    reference = before.reference if isinstance(before, Game) else None
-    before_palette = before.palette if isinstance(before, Game) else before
-    after_palette = after.palette if isinstance(after, Game) else after
+    reference = (before.reference or after.reference) if isinstance(before, Game) else None
+    before_palette = before.palette if isinstance(before, Game) else None
+    after_palette = after.palette if isinstance(after, Game) else None
     weights = effective.get("weights")
-    files = input_hashes([*paths, *history_paths])
+    files = input_hashes(paths)
     return {
         "pipeline": {key: definition[key] for key in ("id", "version", "name", "reader", "stages")},
+        "result_schema_version": definition.get("result_schema_version", 1),
         "definition_sha256": identity(definition), "implementation": pipeline_version(),
-        "options": {key: str(value.resolve()) if isinstance(value, Path) else value
-                    for key, value in effective.items()},
+        "options": {key: option_provenance(key, value) for key, value in effective.items()},
         "image_sha256": sha256(image).hexdigest(), "files": files,
         "reference_sha256": sha256(reference.image).hexdigest() if reference else None,
+        "reference_revision": reference.digest if reference else None,
         "reference_layout_sha256": identity(reference.layout) if reference else None,
         "context_id": before.id if isinstance(before, Game) else None,
         "opening_sha256": before.opening_digest if isinstance(before, Game) else None,
         "settlement_sizes_sha256": identity(before.settlement_sizes) if isinstance(before, Game) else None,
-        "palette_sha256": identity(before_palette or effective.get("player_palette")),
+        "palette_sha256": identity(before_palette),
         "resulting_palette_sha256": identity(after_palette),
-        "history_sha256": [sha256(frame).hexdigest() for frame in history_frames],
         "checkpoint_sha256": next((item["sha256"] for item in files
                                   if weights and item["path"] == str(weights.resolve())), None),
     }
 
 
 def run_frame(pipeline, image_bytes, *, context=None, diagnostics=True, options=None,
-              definitions_root=DEFINITIONS, history_paths=()):
+              definitions_root=DEFINITIONS, observation=None):
     """Return recognition, raw diagnostic masks, context and reproducibility metadata."""
     definition = load_definition(pipeline, definitions_root) if isinstance(pipeline, str) else pipeline
     reader = definition["reader"]
     effective = options_for(definition, options)
+    started = perf_counter()
     evidence = {}
     issue = None
     starting_context = context
-    history_paths = tuple(map(Path, history_paths))
-    history_frames = tuple(path.read_bytes() for path in history_paths)
     if reader == "photo.inspect":
-        if effective["player_palette"] is None:
-            effective["player_palette"] = context
         check_checkpoint(definition, effective)
-        result = photo.inspect(image_bytes, **effective, evidence=evidence if diagnostics else False)
-        context = result.get("board", {}).get("player_palette") or context
+        photo_options = {**effective, "number_templates": number_bank(effective["number_templates"])}
+        result = photo.inspect(image_bytes, **photo_options, evidence=evidence if diagnostics else False)
     elif reader == "game.Game.inspect":
-        if effective["players"] not in (3, 4):
+        threshold = effective["foreground_threshold"]
+        if type(threshold) is not int or not 1 <= threshold <= 255:
+            raise ValueError("Choose a foreground threshold from 1 to 255.")
+        if type(effective["players"]) is not int or effective["players"] not in (3, 4):
             raise ValueError("Choose three or four players.")
         if context is None:
             context = Game("headless", effective["players"])
         if not isinstance(context, Game):
             raise ValueError("A photo-game pipeline requires Game context.")
+        if type(context.players) is not int or context.players not in (3, 4):
+            raise ValueError("Choose three or four players.")
         effective["players"] = context.players
         if context.stage != "gameplay":
             effective["weights"] = None
         if context.stage != "setup":
             effective["number_templates"] = None
+            effective["orientation"] = context.reference.layout["orientation"]
         check_checkpoint(definition, effective)
         starting_context = context
         context, result, issue = context.inspect(
-            image_bytes, weights=effective["weights"],
-            number_templates=effective["number_templates"], evidence=evidence if diagnostics else False)
+            image_bytes, weights=effective["weights"], relative_colors=effective["relative_colors"],
+            number_templates=number_bank(effective["number_templates"]), orientation=effective["orientation"],
+            observation=observation, evidence=evidence if diagnostics else False, foreground_threshold=threshold)
     else:
         check_checkpoint(definition, effective)
-        result, context = read_snapshot(image_bytes, SimpleNamespace(**effective), palette=context,
-                                        history_frames=history_frames, evidence=evidence if diagnostics else None)
+        result = read_snapshot(image_bytes, SimpleNamespace(**effective),
+                               evidence=evidence if diagnostics else None)
+    if "result_schema_version" in definition:
+        result["schema_version"] = definition["result_schema_version"]
+    elapsed_ms = round((perf_counter() - started) * 1000, 1)
     return FrameRun(result, evidence, context,
-                    provenance_for(definition, image_bytes, effective, starting_context, context,
-                                   history_paths, history_frames), issue)
+                    provenance_for(definition, image_bytes, effective, starting_context, context), issue, elapsed_ms)
