@@ -48,6 +48,76 @@ def running_server(**options):
 
 
 class VisualizerHttpTests(unittest.TestCase):
+    def test_image_sequence_reruns_and_dataset_references_survive_reset(self):
+        sample = BoardSample()
+        photos = [sample.opening(), sample.opening()]
+        for image, tile in zip(photos, ("T11", "T33")):
+            sample.robber(image, tile)
+        pipeline = "photo-game-relative@1"
+        with TemporaryDirectory(prefix="catan-images-test-") as directory:
+            root = Path(directory)
+            config = dict(workspace=root / "runs", catalog=root / "catalog.sqlite3")
+            with running_server(**config) as (_, request):
+                def inspect_photo(phase, photo, name):
+                    query = urlencode(dict(phase=phase, pipeline=pipeline, name=name))
+                    item = request("/api/studio/image?" + query, encode(photo))
+                    self.assertIsNone(item["issue"])
+                    return item
+
+                def batch(action, **kwargs):
+                    return request("/api/studio/batch", dict(action=action, **kwargs))
+
+                setup = inspect_photo("setup", sample.image, "setup.png")
+                self.assertIn("top_down", setup["display"])
+                setup_id = setup["summary"]["id"]
+                batch("accept", id=setup_id)
+                opening = inspect_photo("start", sample.opening(), "opening.png")
+                opening_id = opening["summary"]["id"]
+                batch("accept", id=opening_id)
+                plays = [inspect_photo("gameplay", photo, f"{i}.png") for i, photo in enumerate(photos)]
+                self.assertEqual([item["result"]["observation"]["sequence"] for item in plays], [2, 3])
+                self.assertFalse((root / "runs" / "results").exists())
+                for item in plays:
+                    self.assertIn("unknown_capture_time", item["result"]["observation"]["time_basis"])
+                    self.assertEqual(request(item["display"]["registration_setup"], raw=True), encode(sample.image))
+
+                replacement = batch("replay", id=setup_id)
+                state = batch("accept", id=replacement["summary"]["id"])
+                self.assertIsNone(state["opening"])
+                self.assertEqual([item["phase"] for item in state["attempts"] if item["stale"]],
+                                 ["start", "gameplay", "gameplay"])
+                batch("accept", id=setup_id)
+                with self.assertRaises(HTTPError):
+                    batch("accept", id=opening_id)
+                new_opening = batch("replay", id=opening_id)["summary"]["id"]
+                batch("accept", id=new_opening)
+                batch("rerun-play", pipeline=pipeline)
+                alternate = batch("replay", id=new_opening)["summary"]["id"]
+                state = batch("accept", id=alternate)
+                self.assertTrue(all(item["stale"] for item in state["attempts"] if item["phase"] == "gameplay"))
+                last = batch("rerun-play", pipeline=pipeline)
+                reruns = [item for item in request("/api/studio?workflow=image")["attempts"]
+                          if item["phase"] == "gameplay"]
+                self.assertEqual([item["name"] for item in reruns], ["0.png", "1.png"])
+                self.assertTrue(all(not item["stale"] and item["opening"] == alternate for item in reruns))
+                self.assertEqual(last["summary"]["id"], reruns[-1]["id"])
+
+                catalog = request("/api/dataset/open", {"create": True})["id"]
+                imported = request("/api/dataset/from-image", {"id": last["summary"]["id"],
+                                                               "game": "test", "catalog": catalog})
+                self.assertEqual(batch("reset", players=4)["attempts"], [])
+                with self.assertRaises(HTTPError):
+                    request(last["image_url"], raw=True)
+
+            with running_server(**config) as (server, request):
+                opened = request("/api/dataset/open", {})
+                refs = opened["contents"]["calibrations"]["test"]
+                self.assertEqual(refs, {"setup_run": setup_id, "start_run": alternate})
+                self.assertIsNotNone(server.studio.saved_game(setup_id, alternate).palette)
+                params = urlencode(dict(catalog=opened["id"], frame=imported["frame"]))
+                self.assertEqual(request("/api/dataset/image?" + params, raw=True), encode(photos[-1]))
+                self.assertEqual(request("/api/studio?workflow=image")["attempts"], [])
+
     def test_dataset_proposal_review_and_foreground_comparison(self):
         from contextlib import closing
         from PIL import Image

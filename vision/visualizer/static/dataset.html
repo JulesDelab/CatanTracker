@@ -12,9 +12,9 @@
     <div class="topbar-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
       <nav class="page-links" aria-label="Vision workspaces">
-        <a href="/image">Image Processing</a>
+        <a href="/image">Images</a>
         <a href="/video">Video Processing</a>
-        <a href="/algorithms">Algorithms</a>
+        <a href="/algorithms">Pipelines</a>
         <a href="/dataset">Dataset</a>
       </nav>
     </div>
@@ -42,12 +42,22 @@
           <button type="button" id="refresh-csv" disabled>Refresh CSV</button>
         </div>
         <form class="fields" id="board-form">
+          <label id="board-input-field" hidden>Image source
+            <select id="board-input">
+              <option value="image">Inspected photo</option>
+              <option value="files">Upload files</option>
+            </select>
+          </label>
           <label>Physical game <select id="board-source"></select></label>
           <label id="game-field">Game name <input id="board-game" required maxlength="100" placeholder="Friday game 1"></label>
-          <label>Board photos <input id="board-files" type="file" accept="image/png,image/jpeg,.jpg,.jpeg,.png" multiple required></label>
-          <button class="primary" type="submit">Add images</button>
+          <label id="board-files-field">Board photos <input id="board-files" type="file" accept="image/png,image/jpeg,.jpg,.jpeg,.png" multiple required></label>
+          <button id="board-add" class="primary" type="submit">Add images</button>
         </form>
-        <p class="muted">Choose PNG or JPEG files from one game. Keep its Setup and later photos together. Choose the training split at export or in Colab.</p>
+        <div class="inline-controls" id="board-handoff" hidden>
+          <img id="board-preview" width="96" alt="Inspected board photo">
+          <p class="muted">Add this photo to copy the original and its available Setup and opening references into the selected game.</p>
+        </div>
+        <p id="board-files-help" class="muted">Choose PNG or JPEG files from one game. Keep its Setup and later photos together. Choose the training split at export or in Colab.</p>
         <p id="board-storage" class="muted"></p>
         <p id="board-status" role="status" hidden></p>
       </section>

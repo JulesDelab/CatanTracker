@@ -83,7 +83,7 @@ flowchart LR
     C --> B
 ```
 
-Capture, recognition, and event interpretation continue when the browser is closed.
+For game nights, capture, recognition, and event interpretation continue when the browser is closed. The [development visualizer](vision/visualizer/PLAN.md) only needs its Gameplay camera feed while the tab is open. Its Video tab will use the same board view to check recognition against recordings.
 
 ## Parallel work and integration
 

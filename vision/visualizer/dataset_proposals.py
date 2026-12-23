@@ -152,6 +152,7 @@ def dataset_proposal_action(server, db, kind, data, frame_id):
             setup, start = studio.setup, studio.opening
             if not setup or not start:
                 raise ValueError("Accept Board Setup and Opening Complete in Image Processing first.")
+            studio.keep_image_references(setup, start)
         studio.saved_game(setup, start)
         return {"calibration": store_references(db, source, setup, start)}
     model = data["model"]

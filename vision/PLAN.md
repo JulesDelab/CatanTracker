@@ -103,6 +103,8 @@ At integration, prefer the reader that correctly reconstructs all colors' produc
 
 ## Visualizer gaps
 
+Follow the [five-tab visualizer plan](visualizer/PLAN.md) for UI priorities, virtual board playback and assisted labeling. The developer controls below are optional follow-ups.
+
 The [visualizer](visualizer/README.md) already supports inspecting a single photo, locating the board and tray, projecting the grid, inspecting overlays and using registered detector weights. The following features still need controls or an explicit decision to keep them as developer tools.
 
 ### Number-template bank

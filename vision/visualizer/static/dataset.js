@@ -14,6 +14,7 @@ const labels = byId("labels");
 const proposalMenu = byId("proposal-select");
 const markerImage = byId("marker-image");
 const handoff = new URLSearchParams(location.search);
+const inspectedPhoto = handoff.get("image");
 let catalog, catalogId, review, imageUrl;
 let handoffAttached = false;
 const get = (path, query) => requestGet(path, {...query, catalog: catalogId});
@@ -60,6 +61,13 @@ function frameSplit(item) {
 
 function showGameField() {
   byId("game-field").hidden = boardGame.disabled = !!boardSource.value;
+}
+
+function showBoardInput() {
+  const copy = !!inspectedPhoto && byId("board-input").value === "image";
+  byId("board-handoff").hidden = !copy;
+  byId("board-files-field").hidden = byId("board-files-help").hidden = boardFiles.disabled = copy;
+  byId("board-add").textContent = copy ? "Add this photo" : "Add images";
 }
 
 function showSplit() {
@@ -544,7 +552,8 @@ byId("catalog-form").addEventListener("submit", event => {
     byId("catalog-content").hidden = byId("catalog-opened").hidden = false;
     if (handoff.has("recording")) byId("capture-frame").open = true;
     if (handoff.has("recording") && !catalog.sources.length) byId("source-registration").open = true;
-    if (catalog.frames.length && !handoff.has("recording")) frameMenu.focus();
+    if (inspectedPhoto) boardSource.focus();
+    else if (catalog.frames.length && !handoff.has("recording")) frameMenu.focus();
   });
 });
 
@@ -555,12 +564,13 @@ function closeCatalog() {
   modelMenu.replaceChildren();
   byId("catalog-content").hidden = byId("catalog-opened").hidden = true;
   byId("catalog-form").hidden = false;
-  byId("catalog-handoff").hidden = !handoff.has("recording");
+  byId("catalog-handoff").hidden = !handoff.has("recording") && !inspectedPhoto;
   for (const id of ["capture-frame", "source-registration", "export-options"]) byId(id).open = false;
   byId("export-result").hidden = true;
   byId("export-result").textContent = "";
   byId("copy-form").reset();
   byId("board-form").reset();
+  showBoardInput();
   boardSource.replaceChildren();
   boardStatus.hidden = true;
   byId("decoded-index").value = handoff.get("index") ?? 0;
@@ -627,7 +637,8 @@ byId("suitability").addEventListener("change", event => action(async () => {
 }));
 submit("board-form", async form => {
   if (!allowChange()) return;
-  const files = Array.from(boardFiles.files);
+  const copy = boardFiles.disabled;
+  const files = copy ? [] : Array.from(boardFiles.files);
   const submitted = [];
   let source = boardSource.value;
   const game = boardGame.value.trim();
@@ -636,6 +647,12 @@ submit("board-form", async form => {
   boardStatus.hidden = false;
   let failure;
   try {
+    if (copy) {
+      boardStatus.textContent = "Copying inspected photo…";
+      const item = await post("/api/dataset/from-image", {id: inspectedPhoto, ...(source ? {source} : {game})});
+      submitted.push(item);
+      source = item.source;
+    }
     for (const file of files) {
       boardStatus.textContent = "Adding " + (submitted.length + 1) + " of " + files.length + " · " + file.name;
       if (file.size > 20 * 1024 * 1024) throw new Error("Choose an image no larger than 20 MiB.");
@@ -647,7 +664,7 @@ submit("board-form", async form => {
       source = item.source;
     }
   } catch (error) {
-    failure = files[submitted.length].name + " · " + error.message;
+    failure = (copy ? "Inspected photo" : files[submitted.length].name) + " · " + error.message;
   } finally {
     form.inert = false;
   }
@@ -655,7 +672,7 @@ submit("board-form", async form => {
   boardStatus.textContent = (submitted.length - repeated) + " added · " + repeated + " already saved" +
     (failure ? "\nStopped at " + failure : " · " + submitted[0].filename + " selected");
   if (!submitted.length) return;
-  if (!failure) boardFiles.value = "";
+  if (!failure && !copy) boardFiles.value = "";
   boardGame.value = "";
   await refresh(submitted[0].frame, undefined, modelMenu.value || "grid-cnn");
   boardSource.value = source;
@@ -745,7 +762,14 @@ submit("export-form", async () => {
   notice(result.notebook ? "Colab files ready on this computer." : "Dataset exported.");
 });
 
-if (handoff.has("recording")) {
+if (inspectedPhoto) {
+  byId("catalog-handoff").textContent = "Open or create a catalog, then choose a physical game to add the inspected photo.";
+  byId("catalog-handoff").hidden = false;
+  byId("board-input-field").hidden = false;
+  byId("board-input").onchange = showBoardInput;
+  byId("board-preview").src = "/api/studio/image?" + new URLSearchParams({id: inspectedPhoto});
+  showBoardInput();
+} else if (handoff.has("recording")) {
   const index = handoff.get("index") ?? 0;
   byId("catalog-handoff").textContent = "Frame " + index + " from Video Processing. Open a catalog to copy it.";
   byId("catalog-handoff").hidden = false;

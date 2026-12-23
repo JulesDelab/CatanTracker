@@ -108,8 +108,9 @@ h2, p { margin: 0; }
 .toggle button:disabled { opacity: .55; }
 
 .stages-heading { min-height: 46px; border-bottom: 1px solid var(--line); }
-.stage-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stage-tabs { display: flex; gap: 8px; }
 .stage-tabs button {
+  flex: 1;
   min-height: 45px; padding: 7px 9px; font-size: .85rem; font-weight: 600;
   color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
 }
@@ -274,7 +275,7 @@ h1 { font-size: clamp(1.5rem, 2.7vw, 2.05rem); line-height: 1.15; margin: 0 0 5p
 .work-panel .fields > label, .form-grid > label, .label-tools > label {
   min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: .83rem;
 }
-.work-panel .fields > label.file-picker, .label-tools > label.file-picker { color: #21170d; }
+.work-panel label.file-picker, .label-tools > label.file-picker { color: #21170d; }
 .fields select { max-width: min(100%, 34em); }
 .inline-controls label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .82rem; }
 .wide-field { flex: 1 1 230px; }
@@ -293,10 +294,17 @@ h1 { font-size: clamp(1.5rem, 2.7vw, 2.05rem); line-height: 1.15; margin: 0 0 5p
 .inline-check, .work-panel .fields > .inline-check { display: inline-flex; gap: 6px; align-items: center; min-height: 37px; font-size: .83rem; }
 .form-grid { display: grid; gap: 9px; }
 .form-grid textarea { width: 100%; resize: vertical; font-family: Consolas, monospace; }
-.phase-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
-.phase-summary div { display: grid; gap: 3px; background: var(--inset); border-radius: 7px; padding: 8px 10px; }
-.phase-summary strong { font-size: .8rem; }
-.phase-summary span { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.phase-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; counter-reset: phase; }
+.phase-summary button { display: grid; grid-template-columns: auto 1fr; text-align: left; column-gap: 12px; padding: 12px; }
+.phase-summary button::before {
+  counter-increment: phase; content: counter(phase); grid-row: span 2; align-self: center;
+  border: 1px solid var(--line); border-radius: 50%; width: 28px; line-height: 28px; text-align: center;
+}
+.phase-summary strong { font-size: .94rem; }
+.phase-summary span { font-weight: 400; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.phase-summary button[aria-current="step"] { border-color: #94714a; background: #372d23; }
+.phase-summary button[aria-current="step"]::before { background: var(--accent); color: var(--inset); }
+@media (max-width: 600px) { .phase-summary { grid-template-columns: 1fr; } }
 .workflow-switch { display: flex; flex-wrap: wrap; gap: 6px; }
 .workflow-switch button[aria-pressed="true"] { background: #372d23; border-color: #94714a; }
 .grid-editor { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr) minmax(265px, 30%); }
@@ -312,23 +320,23 @@ h1 { font-size: clamp(1.5rem, 2.7vw, 2.05rem); line-height: 1.15; margin: 0 0 5p
 #grid-message:empty { display: none; }
 @media (max-width: 800px) { .grid-editor { grid-template-columns: minmax(0, 1fr); } }
 .workflow-section { display: grid; gap: 10px; }
-.phase-summary [aria-current="step"] { box-shadow: inset 3px 0 var(--accent); }
+.trace-description { color: var(--muted); margin-bottom: 10px; }
+.trace-panel .trace-figure :is(img, canvas) { max-height: 54vh; object-fit: contain; }
 .comparison.preview-only { grid-template-columns: minmax(0, 1fr); }
 .preview-only .image-well { max-height: 480px; }
 
 .trace-blocks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
   gap: 8px;
   margin: 12px 0;
 }
-.trace-blocks button { flex: 1 1 auto; min-height: 42px; }
+.trace-blocks button { min-height: 42px; overflow-wrap: anywhere; }
 .trace-blocks button[aria-pressed="true"] {
   border-color: #8ed8e8;
   box-shadow: inset 0 -2px #8ed8e8;
 }
-.trace-blocks button:has(.trace-thumbnail) { flex: 1 1 130px; padding: 7px; }
+.trace-blocks button:has(.trace-thumbnail) { display: grid; grid-template-rows: auto 1fr; align-items: center; padding: 7px; }
 .trace-thumbnail { display: grid; place-items: center; height: 62px; margin-bottom: 5px; overflow: hidden; background: var(--inset); }
 .trace-thumbnail img, .trace-thumbnail canvas { width: 100%; height: 62px; object-fit: contain; }
 .trace-thumbnail .muted { font-size: .8rem; }

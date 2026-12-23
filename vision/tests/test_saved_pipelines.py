@@ -188,6 +188,7 @@ class VideoPipelineTests(unittest.TestCase):
                 writer.release()
 
             studio = Studio(root / "runs", DEFINITIONS)
+            self.addCleanup(studio.clear_images)
             studio.reset(4)
             recording = studio.open_recording(path, 20)["id"]
             request = {"pipeline": "photo-game@2", "recording": recording}

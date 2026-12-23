@@ -1,32 +1,42 @@
 # Catan Vision visualizer
 
+This guide covers the current interface. The [five-tab plan](PLAN.md) describes the proposed workflows and build order.
+
 ## Open the visualizer
 
-Open [Image Processing](http://127.0.0.1:8765/image) on the computer running Catan Vision. The same site includes [Video Processing](http://127.0.0.1:8765/video), [Algorithms](http://127.0.0.1:8765/algorithms) and [Dataset](http://127.0.0.1:8765/dataset).
+Open [Images](http://127.0.0.1:8765/image) on the computer running Catan Vision. The same site includes [Video Processing](http://127.0.0.1:8765/video), [Pipelines](http://127.0.0.1:8765/algorithms) and [Dataset](http://127.0.0.1:8765/dataset).
 
 If the page won't load, start the local server. In an editor with Python run configurations, choose **Module**, enter `vision.visualizer`, select the project's `.venv` interpreter and set the working directory to the repository root. Choose **Run**, leave it running and open the address above. If a different port is configured, use the address shown by the server. See [developer setup](#developer-setup) for the terminal alternative.
 
-Use the processing pages for inspections and **Open saved result** to revisit them. To create training labels, open Dataset and add the images there. Inspecting a photo alone does not add it to a catalog.
+Use **Images** for a quick sequence and **Video Processing** for recordings. Open **Pipelines** to inspect recognition evidence. Only photos you explicitly add to **Dataset** become catalog examples.
 
 ## Image Processing
 
-Choose **Single photo** for an independent inspection or **Game photos** for a sequence. The uploader accepts PNG and JPEG files up to 20 MiB and 16 megapixels per image. Open **Processing options** to choose another pipeline or a local checkpoint.
+1. **Board Setup** opens first. Choose three or four players and a clear PNG or JPEG before placements. Include the full blue frame and all 19 land tiles with tokens in place. Each photo can be up to 20 MiB and 16 megapixels. Check the grid and numbers. Preview an alternate orientation if offered. Stop here for a layout check or choose **Accept Board Setup**.
+2. **Opening Complete** takes a separate photo after every player has placed two settlements and two roads. Review the detected colors and choose **Accept Opening Complete**.
+3. **In Play** accepts one or more photos in selection order. Capture times remain unknown. Use **View sequence** to inspect any result, **Inspect pipeline** for step previews or **Rerun play photos** to rebuild from the accepted opening.
 
-For an angled photo, select **Photo Game · Relative colors** before uploading Board Setup, or **Standalone Photo · Relative colors** for a single photo. Include all six corners of the blue frame and all 19 land tiles. **Read hex layout** opens on **Top-down** with the grid over the rectified photo. Switch to **Overlay** to check the same grid in camera coordinates. **Tile readings** shows the sampled colors, group sizes and each tile's group. The **Homography** step in Algorithms shows the rectified photo without labels. The original pipelines remain the defaults.
+For angled photos, choose **Processing options → Photo Game · Relative colors** before Setup. **Top-down** shows the rectified grid. Switch to **Overlay** to check the original perspective. In Play can use a compatible local checkpoint.
 
-For a game, follow the current phase above the photo picker. In **Board Setup**, choose three or four players and process a clear overhead photo with tiles and number tokens in place. Check the labeled overlay before accepting. Preview an alternate orientation if offered. In **Opening Complete**, upload a separate photo after every player places two settlements and two roads. Accepting it saves the measured palette and advances to **In Play**, which projects the accepted board reference directly onto each frame. Accepting a replacement Board Setup creates a new reference and clears the palette and play history. Still capture times are unknown, so results show inspection order.
+Select a phase to revisit it. Choose another photo or use **Rerun photo** with the selected pipeline. Accepting a new Setup clears the opening and marks later readings for rerun. Select **Opening Complete** to rerun its previous photo, accept it, then rerun the play photos. Replacing only the opening also invalidates the play readings.
 
-Open saved results to view their original inputs, masks and provenance. **Close result** clears the preview. Retired results are labeled **Historical**. To inspect one of those sources with the current approach, select the source again and accept a new Board Setup for game results. Saved results are available after restart. The active game resets when the server restarts.
+**New sequence** or a server restart clears temporary inspections. To retain an example, choose **Copy to Dataset**, open or create a catalog, choose the physical game and select **Add this photo**. This copies the original and its applicable accepted references. **Close result** only hides the preview.
 
 ### Check board and tray framing
 
-In **Algorithms → Edit pipelines → Open pipeline library**, choose **Automatic Snapshot**. Enable **Locate board** and **Locate tray**. Enable **Read pieces** if you also want the board readings. Give the copy a new pipeline ID and name, then choose **Save version or duplicate**. In **Image Processing → Single photo → Processing options**, select that pipeline before choosing a full frame. Check the outlines against the blue border and red tray. A missing outline means the region was not found. Tray detection only checks the framing.
+In **Pipelines → Edit pipelines → Open pipeline library**, choose **Automatic Snapshot**. Enable **Locate board** and **Locate tray**. Give the copy a new ID and name, then choose **Save version or duplicate**. In **Video Processing → Manual inspection**, select that pipeline in **Processing options** and run a full frame. Check the outlines against the blue border and red tray. Tray detection only checks framing.
 
-## Algorithms
+## Pipelines
 
-Choose **Inspect a result** or follow **Open in Algorithms** from either processing page. Select a pipeline block to inspect the exact inputs, SIFT match lines, warped board reference and projected grid, foreground and occlusion, player-color masks, or final detections. SIFT filters show the matches that entered the fit, its inliers and outliers, and pairs over the regional match limit. On rejection, inspect the correspondence and see which later stages were skipped. Historical results show the evidence available at the time. **Find board**, **Read hex layout**, and **Read pieces** provide the result details and **Run provenance and raw evidence** shows identity and options.
+Follow **Inspect pipeline** from Images or **Open in Pipelines** from Video. Alternatively, use **Inspect a result → Choose result**. Select a thumbnail to inspect a step.
 
-Choose **Compare runs** and select a saved **Board Setup**, its **Opening Complete** result, and an **In Play** result from that pair. The comparison holds the frame, board reference and opening palette constant and varies the foreground threshold. Use the shared stage selector to inspect both sides. For accuracy counts, enter all visible roads, settlements and cities independently by board location and class, one per line (for example `E02 road`). Both runs are saved with their options and review results. The [grid CNN and YOLO comparison](../PLAN.md#grid-based-classification-vs-yolo) is a separate planned experiment.
+- Setup shows board location and the hex layout. Relative colors adds rectification and terrain groups.
+- Opening shows SIFT matches, alignment, foreground and occlusion, the measured palette, masks and detections.
+- In Play shows registration, visibility, masks, optional detector boxes, detections and the tracked board. On rejection, check the match filters and alignment reason. The previous board retains its original observation time.
+
+**Run provenance and raw evidence** shows the options and result details. Historical runs show the evidence available at the time.
+
+Choose **Compare runs** and select a **Board Setup**, its **Opening Complete** result, and an **In Play** result from that pair. The comparison holds the frame, board reference and opening palette constant and varies the foreground threshold. Use the shared stage selector to inspect both sides. For accuracy counts, enter all visible roads, settlements and cities independently by board location and class, one per line (for example `E02 road`). Both runs are saved with their options and review results. The [grid CNN and YOLO comparison](../PLAN.md#grid-based-classification-vs-yolo) is a separate planned experiment.
 
 Choose **Edit pipelines**, open the pipeline library, and select a pipeline to edit its supported options. Keep its ID to save a new version, or enter a new ID to duplicate it. A checkpoint binding can use a local checkpoint registered at launch. Choose **Try filters** to open the source and reference controls. Supply a source and choose or sample a color for a color mask. Change masks require a reference. Save output PNGs or reopen named experiments from the filter library. Reset clears the selected inputs, sampled color, experiment and previews.
 
@@ -36,7 +46,7 @@ Enter the local recording path and its source offset in seconds. Open the record
 
 By default, automatic replay uses a small bank of circle-centered digit masks labeled on the 2026 championship development clip. Template scores and margins remain visible in **Read hex layout**. Manual inspections can leave the numbers unknown without a configured bank. See the [recording checklist](../PLAN.md#fresh-recording-acceptance) for physical tests.
 
-**Replay timing** defaults to one check every five recording seconds and two sightings of the same pair to confirm its color. Use real-time pacing to observe lag or accelerated replay to evaluate the same scheduled frames as quickly as processing allows. The server runs the replay while the page is away, and the current tab can reattach on reload. The replay saves its two accepted markers for Dataset and Algorithms and keeps its latest sampled result available for inspection. **Manual inspection** provides single-frame and range tools and lets you choose and review replacement markers.
+**Replay timing** defaults to one check every five recording seconds and two sightings of the same pair to confirm its color. Use real-time pacing to observe lag or accelerated replay to evaluate the same scheduled frames as quickly as processing allows. The server runs the replay while the page is away, and the current tab can reattach on reload. The replay saves its two accepted markers for Dataset and Pipelines and keeps its latest sampled result available for inspection. **Manual inspection** provides single-frame and range tools and lets you choose and review replacement markers.
 
 Results carry the recording hash, frame index, source offset, estimated time and processing latency. On **Alignment unavailable**, the latest accepted board keeps its original timestamp. The diagnostics show occluded locations and their previous supported times. A backward seek can use prior observations from the current reference revision up to the requested frame. A newly supported robber tile bounds the change between the last old sighting and first new sighting.
 
@@ -77,6 +87,12 @@ Open **Export dataset**, enter a new version, leave **Prepare Google Colab noteb
 
 Follow the [training guide](../training/README.md#google-colab) to run each notebook and save its checkpoint. The local visualizer continues using its existing readers during these experiments.
 
+## Step 1 verification
+
+Use the [vision test command](../pipelines/README.md#developer-verification) from the repository root. For a browser check, process Setup, opening and two play photos. Inspect each phase in Pipelines. Replace Setup, verify that In Play is unavailable, then rerun the opening and both play photos without uploading them again. Confirm the order and unknown capture times. Copy an example to a test catalog, start a new sequence and check that the copied example still aligns.
+
+When adding a reader, update the phase mapping, thumbnails and detailed previews in [trace.js](static/trace.js). Use the saved run's options and evidence so duplicated pipelines and older runs remain inspectable.
+
 ## Developer setup
 
 The server uses the root environment with Pillow, NumPy and OpenCV including SIFT. The following is an optional terminal alternative to the editor's Run action, from the repository root.
@@ -85,6 +101,6 @@ The server uses the root environment with Pillow, NumPy and OpenCV including SIF
 & .\.venv\Scripts\python.exe -B -m vision.visualizer
 ```
 
-The server listens on loopback. The default workspace `vision/runs/visualizer/` stores results, original input stills, masks and filter settings. Startup options `--workspace`, `--catalog`, `--definitions` and `--port` change paths or port.
+The server listens on loopback. The default workspace `vision/runs/visualizer/` stores saved video and comparison results, Dataset references and filter settings. Active Images runs use a separate temporary directory. Startup options `--workspace`, `--catalog`, `--definitions` and `--port` change paths or port.
 
 The server discovers trusted local YOLO weights under `vision/models/*/weights/*.pt` at startup. Use `--weights` for another local detector path. A compatible runtime is required. Use `--number-templates` to supply a custom digit bank. See [template support and missing controls](../PLAN.md#visualizer-gaps) for how the number and building readers differ.

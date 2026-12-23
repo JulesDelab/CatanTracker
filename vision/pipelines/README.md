@@ -1,6 +1,6 @@
 # Saved recognition pipelines
 
-Choose **Processing options → Pipeline** in [Image Processing](../visualizer/README.md#image-processing). Use [Algorithms](../visualizer/README.md#algorithms) to inspect a saved run or save a new version. Use an explicit ID and version for repeatable runs. The definition declares the reader, stages, supported options, required inputs and optional checkpoint. The runner returns recognition, optional raw diagnostic masks, the resulting context, provenance, processing latency and any issue.
+Choose **Processing options → Pipeline** in [Images](../visualizer/README.md#image-processing) for game photos. Manual video inspections also support the standalone and snapshot readers. Use [Pipelines](../visualizer/README.md#pipelines) to inspect a run or save a new version. Use an explicit ID and version for repeatable runs. The definition declares the reader, stages, supported options, required inputs and optional checkpoint. The runner returns recognition, optional raw diagnostic masks, the resulting context, provenance, processing latency and any issue.
 
 | Definition | Behavior |
 | --- | --- |
@@ -39,7 +39,7 @@ Six sectors per tile sample the artwork outside the token area. Ward clustering 
 
 For a timed frame stream, initialize `Game(session_id, player_count, opening_seen={}, confirmation_frames=2)` and pass it as the first context. A supported Setup advances to opening, where qualifying pairs can accumulate across samples. The palette locks when the expected number of distinct colors is confirmed. The caller chooses when to sample and passes the original observation time on every check. The recording replay defaults to circle-centered token templates and a five-second interval.
 
-Provenance includes the pipeline version, definition hash, implementation fingerprint, source hash, reference revision and layout hash, measured palette identity and any checkpoint hash. The visualizer stores it alongside the exact input and evidence. See the [fresh recording acceptance](../PLAN.md#fresh-recording-acceptance) for the physical verification sequence.
+Provenance includes the pipeline version, definition hash, implementation fingerprint, source hash, reference revision and layout hash, measured palette identity and any checkpoint hash. The visualizer stores it alongside the exact input and evidence. Image sequences last until reset or server shutdown. See the [fresh recording acceptance](../PLAN.md#fresh-recording-acceptance) for the physical verification sequence.
 
 ## Developer verification
 

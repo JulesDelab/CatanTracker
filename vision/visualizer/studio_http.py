@@ -21,7 +21,7 @@ class StudioHTTP:
         try:
             query = dict(parse_qsl(url.query, max_num_fields=8))
             if path == "/api/studio":
-                response = studio.state()
+                response = studio.state(images_only=query.get("workflow") == "image")
             elif path == "/api/studio/batch":
                 response = studio.batch_status()
             elif path == "/api/studio/pipelines":
@@ -133,7 +133,7 @@ class StudioHTTP:
         if path == "/api/studio/batch":
             if data["action"] == "reset":
                 studio.reset(data["players"])
-                return studio.state()
+                return studio.state(images_only=True)
             if data["action"] == "accept":
                 return studio.accept(data["id"])
             if data["action"] == "orient":
@@ -144,6 +144,11 @@ class StudioHTTP:
                     raise ValueError("Choose a current Board Setup with an alternate orientation.")
                 request = {**saved["request"], "orientation": 1 - layout["orientation"]}
                 return self.inspect_studio_image(studio, studio.source(data["id"]), request)
+            if data["action"] == "rerun-play":
+                request = {"pipeline": data["pipeline"], "phase": "gameplay"}
+                if "weights" in data:
+                    request["weights"] = data["weights"]
+                return studio.rerun_play(request, self.studio_frame_options(request))
             if data["action"] == "replay":
                 saved = studio.result(data["id"])
                 if not studio.result_status(saved["summary"], saved["request"])["replayable"]:
@@ -151,6 +156,12 @@ class StudioHTTP:
                 request = saved["request"]
                 if saved["summary"]["workflow"] != "image" or request is None:
                     raise ValueError("Select an image processing attempt to replay.")
+                if "pipeline" in data:
+                    request = {**request, "pipeline": data["pipeline"]}
+                if request["phase"] == "setup" and "players" in data:
+                    request = {**request, "players": data["players"]}
+                if request["phase"] == "gameplay":
+                    return studio.rerun_play(request, self.studio_frame_options(request))
                 return self.inspect_studio_image(studio, studio.source(data["id"]), request)
             raise ValueError("Unknown batch action.")
         if path == "/api/studio/pipeline":

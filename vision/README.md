@@ -4,13 +4,13 @@ Use the [local visualizer](http://127.0.0.1:8765/image) to inspect photos, repla
 
 ## Start with a board
 
-In **Image Processing**, choose **Single photo** and select a clear PNG or JPEG with the full blue border and all 19 land tiles visible. Check **Find board**, **Read hex layout** and **Read pieces**. If the grid misses the tile corners, try a clearer view or the relative-colors pipeline before trusting piece locations.
+In **Images**, start with a clear Board Setup PNG or JPEG with the full blue border and all 19 land tiles visible. Check **Find board** and **Read hex layout**. If the grid misses the tile corners, try a clearer view or the relative-colors pipeline before trusting piece locations.
 
 | To do this | Open |
 | --- | --- |
-| Track one game across photos | [Image Processing](visualizer/README.md#image-processing) → **Game photos**. Accept **Board Setup** before placements, then **Opening Complete** after all starting pieces. Add **In Play** photos in order. |
+| Track one game across photos | [Images](visualizer/README.md#image-processing). Accept **Board Setup** before placements, then **Opening Complete** after all starting pieces. Add **In Play** photos in order. |
 | Follow a local recording | [Video Processing](visualizer/README.md#video-processing). Open the recording and choose **Start replay here** before placements. |
-| Investigate a missed reading | [Algorithms](visualizer/README.md#algorithms). Inspect a saved result, compare thresholds or try a filter. |
+| Investigate a missed reading | [Pipelines](visualizer/README.md#pipelines). Inspect a result, compare thresholds or try a filter. |
 | Prepare training examples | [Dataset](visualizer/README.md#dataset). Add board photos by game, review locations or boxes, then export with a game-level split. |
 
 ## What works today

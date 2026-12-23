@@ -6,6 +6,8 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+from shutil import copytree
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from ..frame.images import image_size
@@ -74,23 +76,45 @@ class Studio:
         self.recordings = {}
         self.video_games = {}
         self.video_replays = {}
-        self.image_game = None
+        self.image_workspace = None
         self.reset(4)
+
+    def clear_images(self):
+        if self.image_workspace is not None:
+            self.image_workspace.cleanup()
+            self.image_workspace = None
 
     def reset(self, players):
         if type(players) is not int or players not in (3, 4):
             raise ValueError("Choose three or four players.")
+        self.clear_images()
         self.players = players
         self.batch_id = uuid4().hex
         self.setup = self.opening = None
         self.image_game = None
         self.image_sequence = 0
+        self.play_ids = []
+        self.setup_generation = self.opening_generation = 0
 
     def root_for(self, run_id):
-        root = self.folder / "results" / valid_id(run_id)
-        if not (root / "result.json").is_file():
-            raise ValueError("This result is unavailable.")
-        return root
+        valid_id(run_id)
+        workspace = self.image_workspace
+        folders = [self.folder / "results", self.folder / "dataset-references"]
+        if workspace:
+            folders.insert(0, Path(workspace.name))
+        for folder in folders:
+            root = folder / run_id
+            if (root / "result.json").is_file():
+                return root
+        raise ValueError("This result is unavailable.")
+
+    def keep_image_references(self, setup, opening):
+        """Retain only the markers explicitly adopted by a catalog, with stable evidence URLs."""
+        for marker in (setup, opening):
+            if marker:
+                target = self.folder / "dataset-references" / valid_id(marker)
+                if not (target / "result.json").is_file():
+                    copytree(self.root_for(marker), target, dirs_exist_ok=True)
 
     def result(self, run_id):
         return json.loads((self.root_for(run_id) / "result.json").read_text(encoding="utf-8"))
@@ -169,16 +193,30 @@ class Studio:
     def batch_status(self):
         return {"batch": self.batch_id, "players": self.players, "setup": self.setup, "opening": self.opening}
 
-    def state(self):
+    def stale_image(self, item):
+        # Reaccepting an older marker also starts a new sequence of dependent observations.
+        if item["phase"] == "start":
+            return item["setup"] != self.setup or item["generation"] != self.setup_generation
+        if item["phase"] == "gameplay":
+            return item["opening"] != self.opening or item["generation"] != self.opening_generation
+        return False
+
+    def state(self, *, images_only=False):
+        workspace = self.image_workspace
+        folders = [Path(workspace.name)] if workspace else []
+        if not images_only:
+            folders.append(self.folder / "results")
         attempts = [json.loads(path.read_text(encoding="utf-8"))
-                    for path in (self.folder / "results").glob("*/summary.json")
+                    for folder in folders for path in folder.glob("*/summary.json")
                     if (path.parent / "result.json").is_file()]
+        current_play = set(self.play_ids)
+        attempts = [item for item in attempts if item.get("batch") != self.batch_id
+                    or item["phase"] != "gameplay" or item["id"] in current_play]
         available = {f"{item['id']}@{item['version']}" for item in self.pipelines()}
         for item in attempts:
             item.update(self.result_status(item, available=available))
             if item.get("batch") == self.batch_id:
-                item["stale"] = ((item["phase"] in {"start", "gameplay"} and item["setup"] != self.setup)
-                                 or (item["phase"] == "gameplay" and item["opening"] != self.opening))
+                item["stale"] = self.stale_image(item)
         return {**self.batch_status(), "attempts": sorted(attempts, key=lambda item: item["created_ns"])}
 
     def game_context(self, phase):
@@ -205,8 +243,9 @@ class Studio:
                 self.players = item["provenance"]["options"]["players"]
                 self.image_game = Game(self.batch_id, self.players, reference=reference)
                 self.setup, self.opening = run_id, None
+                self.setup_generation += 1
         else:
-            if self.setup != summary["setup"]:
+            if self.stale_image(summary):
                 raise ValueError("Replay this Opening Complete attempt against the accepted Board Setup first.")
             if self.opening != run_id:
                 board = result["board"]
@@ -215,20 +254,28 @@ class Studio:
                                           opening_digest=item["provenance"]["image_sha256"],
                                           last_board=result["last_accepted_board"])
                 self.opening = run_id
-        return self.state()
+                self.opening_generation += 1
+        return self.state(images_only=True)
 
     def save_run(self, run, image, name, workflow, phase, *, frame=None, issue=None, request=None):
         from time import time_ns
 
         run_id = uuid4().hex
-        root = self.folder / "results" / run_id
         issue = issue or run.issue
         batch = self.batch_id if workflow == "image" and phase != "standalone" else None
+        if batch:
+            if self.image_workspace is None:
+                self.image_workspace = TemporaryDirectory(prefix="catan-images-")
+            root = Path(self.image_workspace.name) / run_id
+        else:
+            root = self.folder / "results" / run_id
         summary = dict(id=run_id, name=name, workflow=workflow, phase=phase, issue=issue,
                        batch=batch, setup=self.setup if batch and phase != "setup" else None,
                        opening=self.opening if batch and phase == "gameplay" else None,
                        pipeline=run.provenance["pipeline"], created_ns=time_ns(), frame=frame,
                        processing_ms=run.processing_ms)
+        if batch and phase in {"start", "gameplay"}:
+            summary["generation"] = self.setup_generation if phase == "start" else self.opening_generation
         atomic_write(root / "input", image)
         result = run.result
         board = result.get("board") or {}
@@ -255,6 +302,8 @@ class Studio:
                 display[key] = {color: save_mask(mask, f"mask_{color}") for color, mask in value.items()}
             elif key == "registration_trace":
                 display[key] = value
+            elif key == "registration_setup" and batch:
+                display[key] = f"/api/studio/image?id={self.setup}"
             elif key == "registration_setup":
                 image_hash = sha256(value).hexdigest()
                 reference = self.folder / "references" / image_hash
@@ -288,14 +337,29 @@ class Studio:
                         observation={**STILL_TIME, "sequence": self.image_sequence} if is_game else None)
         if is_game:
             self.image_sequence += 1
-        issue = None
-        if phase == "start" and self.opening and sha256(image).hexdigest() == self.result(self.opening)["provenance"]["image_sha256"]:
-            issue = "This is the same photo as the accepted Opening Complete marker."
-        item = self.save_run(run, image, request["name"], "image", phase, issue=issue,
+        item = self.save_run(run, image, request["name"], "image", phase,
                              request={**request, "pipeline": f"{pipeline['id']}@{pipeline['version']}"})
         if phase == "gameplay":
             self.image_game = run.context
+            self.play_ids.append(item["summary"]["id"])
         return item
+
+    def rerun_play(self, request, options):
+        """Rebuild in selection order, never carrying later pieces into an earlier frame."""
+        if not self.opening or not self.play_ids:
+            raise ValueError("Accept Opening Complete and choose play photos first.")
+        original = self.play_ids, self.image_game, self.image_sequence
+        baseline = self.result(self.opening)["result"]["last_accepted_board"]
+        self.image_game = replace(self.image_game, last_board=baseline)
+        self.play_ids = []
+        try:
+            for run_id in original[0]:
+                name = self.result(run_id)["summary"]["name"]
+                last = self.inspect_image(self.source(run_id), {**request, "name": name}, options)
+        except Exception:
+            self.play_ids, self.image_game, self.image_sequence = original
+            raise
+        return last
 
     def open_recording(self, path, offset):
         path = Path(path).expanduser().resolve(strict=True)

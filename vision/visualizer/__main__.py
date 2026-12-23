@@ -77,6 +77,10 @@ class VisualizerServer(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def server_close(self):
+        super().server_close()
+        self.studio.clear_images()
+
     def options(self):
         return {
             "weights": [{"id": key, "name": path.name, "path": str(path)} for key, path in self.weights.items()],

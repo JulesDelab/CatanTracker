@@ -6,6 +6,7 @@ const page = document.body.dataset.page;
 const pipeline = byId("pipeline");
 const runList = byId("run-list");
 const resultPanel = byId("result-panel");
+const defaultPipeline = "photo-game@2";
 let state = {attempts: [], pipelines: []}, options = {weights: [], detector_missing: []}, recording;
 let metadata, currentRun;
 let index = 0;
@@ -13,9 +14,7 @@ let markers = {};
 let seekRevision = 0;
 let selectionRevision = 0;
 let busy = false;
-let photoMode = "standalone";
-let photoWorkflowRevision = 0;
-let loadingPhotoGame = false;
+let phase = "setup";
 let videoReplay = {status: "idle"};
 let replayFrame;
 let replayTimer;
@@ -32,7 +31,7 @@ function updatePipelineOptions() {
   const definition = selectedPipeline();
   if (page === "algorithms") return renderPipelineEditor(definition);
   const binding = definition?.model_binding;
-  const phaseAllowed = !binding?.phase || page === "video" || byId("phase").value === binding.phase;
+  const phaseAllowed = !binding?.phase || page === "video" || phase === binding.phase;
   byId("weights-field").hidden = !binding || !phaseAllowed || (!binding.checkpoint && !options.weights.length);
   if (!byId("weights-field").hidden) {
     const menu = byId("weights");
@@ -43,8 +42,7 @@ function updatePipelineOptions() {
 }
 
 function populatePipelines(preferred) {
-  const entries = state.pipelines.filter(item => page !== "image" ||
-    (item.reader === "game.Game.inspect") === (byId("phase").value !== "standalone"));
+  const entries = state.pipelines.filter(item => page !== "image" || item.reader === "game.Game.inspect");
   fill(pipeline, entries.map(item => [pipelineKey(item), item.name + " · v" + item.version]), page === "algorithms" ? "Choose a pipeline" : null, preferred);
   updatePipelineOptions();
 }
@@ -56,7 +54,7 @@ function filteredAttempts() {
 function attemptLabel(item) {
   const phase = phaseNames[item.phase];
   const accepted = item.id === state.setup || item.id === state.opening;
-  const status = item.historical ? " · Historical" : item.issue ? " · Review needed" : item.stale ? " · Replay needed" : accepted ? " · Accepted" : "";
+  const status = item.historical ? " · Historical" : item.stale ? " · Rerun needed" : item.issue ? " · Review needed" : accepted ? " · Accepted" : "";
   return [phase, item.name, item.pipeline?.stages?.includes("group_tile_colors") && "Relative colors"].filter(Boolean).join(" · ") + status;
 }
 
@@ -75,55 +73,49 @@ async function loadMetadata() {
 function applyState(data, preferred) {
   state = {...state, ...data};
   const results = filteredAttempts();
-  fill(runList, results.map(item => [item.id, attemptLabel(item)]).reverse(),
-    results.length ? "Choose a result" : "No saved results yet", preferred);
+  fill(runList, (page === "image" ? results : results.reverse()).map(item => [item.id, attemptLabel(item)]),
+    results.length ? "Choose a result" : "No results yet", preferred);
   if (page === "image") renderPhotoWorkflow();
 }
 
 async function refresh(preferred) {
   const generation = selectionRevision;
-  const data = await get("/api/studio");
+  const data = await get("/api/studio", page === "image" ? {workflow: "image"} : {});
   applyState(data, generation === selectionRevision ? preferred : runList.value);
 }
 
 const photoPrompts = {
-  standalone: "Choose a photo to inspect the board and visible pieces.",
   setup: "Choose a clear photo of the board with its number tokens in place. Review the grid before accepting it.",
   start: "Choose a photo after every player has placed both starting settlements and roads.",
   gameplay: "Choose photos from play to compare against the accepted Board Setup.",
 };
 
 function renderPhotoWorkflow() {
-  const phase = byId("phase").value;
-  const game = photoMode === "game";
-  const missing = phase === "start" && !state.setup ? phaseNames.setup
-    : phase === "gameplay" && !state.opening ? (state.setup ? phaseNames.start : phaseNames.setup) : "";
-  for (const button of document.querySelectorAll("[data-photo-mode]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.photoMode === photoMode));
-    button.disabled = busy;
+  const plays = state.attempts.filter(item => item.phase === "gameplay");
+  const waiting = busy || !state.batch;
+  const descriptions = {
+    setup: state.setup ? "Reference accepted" : "Board and number tokens",
+    start: state.opening ? "Colors accepted" : state.setup ? "Starting settlements and roads" : "Waiting for Setup",
+    gameplay: !state.opening ? "Waiting for opening" : plays.some(item => item.stale)
+      ? "Rerun needed" : plays.length ? plays.length + (plays.length === 1 ? " photo" : " photos") : "Ready for photos",
+  };
+  for (const button of document.querySelectorAll("[data-phase]")) {
+    const key = button.dataset.phase;
+    if (key === phase) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
+    button.disabled = waiting || (key === "start" && !state.setup) || (key === "gameplay" && !state.opening);
+    button.querySelector("span").textContent = descriptions[key];
   }
-  byId("game-photo-controls").hidden = !game;
-  const waiting = game && loadingPhotoGame;
-  byId("phase").disabled = busy || waiting;
-  byId("players").disabled = busy || waiting || phase !== "setup";
-  byId("new-batch").disabled = busy || waiting;
-  byId("files").disabled = busy || waiting || Boolean(missing);
-  byId("photo-next-step").textContent = waiting ? "Checking the current game…" : missing
-    ? "Accept " + missing + " before choosing " + phaseNames[phase] + " photos." : photoPrompts[phase];
-  byId("file-label").textContent = game ? "Choose " + phaseNames[phase] + " photos" : "Choose photos";
-  if (game) {
-    const summary = [
-      [phaseNames.setup, state.setup ? "Reference accepted" : "Needs a clear board photo"],
-      [phaseNames.start, state.opening ? "Player colors accepted" : "Needs a completed opening"],
-      [phaseNames.gameplay, state.opening ? "Ready for later photos" : "Waiting for Opening Complete"],
-    ];
-    byId("batch-summary").replaceChildren(...summary.map(([name, detail]) => {
-      const item = node("div");
-      if (phaseNames[phase] === name) item.setAttribute("aria-current", "step");
-      item.append(node("strong", name), node("span", detail));
-      return item;
-    }));
+  byId("players-field").hidden = phase !== "setup";
+  byId("files").multiple = phase === "gameplay";
+  byId("files").disabled = waiting;
+  byId("open-results").hidden = byId("new-batch").hidden = !state.attempts.length;
+  byId("rerun-play").hidden = phase !== "gameplay" || !plays.length;
+  for (const id of ["players", "pipeline", "weights", "open-results", "rerun-play", "run-list", "alternate-setup"]) {
+    byId(id).disabled = waiting;
   }
+  byId("photo-next-step").textContent = photoPrompts[phase];
+  byId("file-label").textContent = "Choose " + phaseNames[phase] + (phase === "gameplay" ? " photos" : " photo");
   updateAttemptControls();
 }
 
@@ -132,18 +124,22 @@ function updateAttemptControls() {
   const canAccept = attempt && currentRun?.summary.id === attempt.id && !byId("viewer").hidden &&
     attempt.batch === state.batch && ["setup", "start"].includes(attempt.phase) &&
     !attempt.historical && !attempt.issue && !attempt.stale && ![state.setup, state.opening].includes(attempt.id);
-  const replayable = attempt?.replayable ?? currentRun?.availability?.replayable;
+  const replayable = attempt?.replayable && attempt.phase !== "gameplay";
   const accept = byId("accept");
   accept.hidden = !canAccept;
   accept.disabled = busy || !canAccept;
   if (canAccept) accept.textContent = "Accept " + phaseNames[attempt.phase];
   byId("replay").hidden = !replayable;
   byId("replay").disabled = busy || !replayable;
+  const copy = byId("dataset-link");
+  copy.hidden = !currentRun || !!attempt?.stale;
+  if (!copy.hidden) copy.href = "/dataset?" + new URLSearchParams({image: currentRun.summary.id});
   const detail = byId("attempt-detail");
   detail.textContent = attempt?.historical || currentRun?.availability?.historical
     ? "Historical result. Choose the source again to process it with a current pipeline."
-    : attempt?.issue ?? (attempt?.stale ? "The accepted reference changed. Replay this attempt against the current game."
-      : canAccept ? "Check the overlay before accepting " + phaseNames[attempt.phase] + "." : "");
+    : attempt?.stale ? (attempt.phase === "start" ? "Setup changed. Rerun this opening photo before accepting it."
+      : state.opening ? "Opening changed. Rerun play photos to update this reading." : "Accept a new opening before rerunning play photos.")
+    : attempt?.issue ?? (canAccept ? "Check the overlay before accepting " + phaseNames[attempt.phase] + "." : "");
   detail.hidden = !detail.textContent;
 }
 
@@ -199,7 +195,7 @@ async function showResult(id) {
   if (page === "algorithms") {
     byId("result-info").hidden = false;
     const provenance = item.provenance;
-    byId("result-info").textContent = provenance.pipeline.name + " · v" + provenance.pipeline.version +
+    byId("result-info").textContent = phaseNames[item.summary.phase] + " · " + provenance.pipeline.name + " · v" + provenance.pipeline.version +
       " · implementation " + provenance.implementation + " · " + item.summary.name +
       (item.availability?.historical ? " · Historical" : "") +
       (item.summary.processing_ms == null ? "" : " · " + item.summary.processing_ms + " ms");
@@ -263,13 +259,12 @@ async function action(callback) {
   }
 }
 
-async function inspectFiles(files, initial = {}) {
+async function inspectFiles(files) {
   const selection = selectionRevision;
   await action(async () => {
     await loadMetadata();
-    if (!pipeline.value) populatePipelines(defaultPipeline());
-    const phase = byId("phase").value;
-    const params = {...runOptions(), phase, ...initial};
+    if (!pipeline.value) populatePipelines(defaultPipeline);
+    const params = {...runOptions(), phase};
     if (phase === "setup") params.players = byId("players").value;
     let last, failures = [];
     for (const file of files) {
@@ -285,65 +280,29 @@ async function inspectFiles(files, initial = {}) {
     }
     await refresh(selection === selectionRevision ? last?.summary.id : runList.value);
     if (last && selection === selectionRevision) await showResult(last.summary.id);
-    notice(failures.join(" | ") || (last?.issue ?? (last ? "Attempt saved." : "")), !!failures.length || !!last?.issue);
+    const message = phase === "gameplay" && files.length > 1
+      ? files.length + " photos processed in selection order." : "Review the result below.";
+    notice(failures.join(" | ") || last?.issue || message, !!failures.length || !!last?.issue);
   });
 }
 
 function initImage() {
   const fileInput = byId("files");
-  const phase = byId("phase");
-
-  async function updatePhotoMode(mode) {
-    if (mode === photoMode || busy) return;
-    const generation = ++photoWorkflowRevision;
-    photoMode = mode;
-    loadingPhotoGame = mode === "game";
-    phase.value = mode === "game" ? "setup" : "standalone";
-    clearResultPanel();
-    notice();
-    renderPhotoWorkflow();
-    try {
-      if (mode === "game") {
-        const batch = await get("/api/studio/batch");
-        if (generation !== photoWorkflowRevision) return;
-        state = {...state, ...batch};
-        phase.value = state.opening ? "gameplay" : state.setup ? "start" : "setup";
-        byId("players").value = state.players;
+  for (const button of document.querySelectorAll("[data-phase]")) {
+    button.addEventListener("click", () => {
+      phase = button.dataset.phase;
+      clearResultPanel();
+      notice();
+      updatePipelineOptions();
+      renderPhotoWorkflow();
+      const selected = (phase === "setup" ? state.setup : phase === "start" ? state.opening : null) ??
+        state.attempts.findLast(item => item.phase === phase)?.id;
+      if (selected) {
+        runList.value = selected;
+        showResult(selected).catch(error => notice(error.message, true));
       }
-      if (metadata) {
-        await metadata;
-        if (generation === photoWorkflowRevision) populatePipelines(defaultPipeline());
-      }
-    } catch (error) {
-      if (generation === photoWorkflowRevision) notice(error.message, true);
-    } finally {
-      if (generation === photoWorkflowRevision) {
-        loadingPhotoGame = false;
-        renderPhotoWorkflow();
-      }
-    }
+    });
   }
-
-  for (const button of document.querySelectorAll("[data-photo-mode]")) {
-    button.addEventListener("click", () => updatePhotoMode(button.dataset.photoMode));
-  }
-  phase.addEventListener("change", () => {
-    ++photoWorkflowRevision;
-    clearResultPanel();
-    notice();
-    if (metadata) populatePipelines(defaultPipeline());
-    renderPhotoWorkflow();
-  });
-  const processing = byId("processing-options");
-  processing.addEventListener("toggle", async () => {
-    if (!processing.open) return;
-    try {
-      await loadMetadata();
-      populatePipelines(pipeline.value || defaultPipeline());
-    } catch (error) {
-      notice(error.message, true);
-    }
-  });
   fileInput.addEventListener("change", () => {
     const files = [...fileInput.files];
     fileInput.value = "";
@@ -351,13 +310,12 @@ function initImage() {
     if (files.length) inspectFiles(files);
   });
   byId("new-batch").addEventListener("click", () => action(async () => {
-    ++photoWorkflowRevision;
     clearResultPanel();
     const batch = await post("/api/studio/batch", {action: "reset", players: Number(byId("players").value)});
-    phase.value = "setup";
-    if (metadata) populatePipelines(defaultPipeline());
+    phase = "setup";
+    populatePipelines(defaultPipeline);
     applyState(batch, "");
-    notice("New game started. Choose its Board Setup photos.");
+    notice("Choose a new Board Setup photo.");
   }));
   byId("accept").addEventListener("click", async () => {
     const accepted = await action(async () => {
@@ -366,14 +324,13 @@ function initImage() {
       const attempt = currentRun.summary;
       const batch = await post("/api/studio/batch", {action: "accept", id});
       await loadMetadata();
-      photoMode = "game";
-      phase.value = attempt.phase === "setup" ? "start" : "gameplay";
+      phase = attempt.phase === "setup" ? "start" : "gameplay";
       byId("players").value = batch.players;
       const stillSelected = generation === selectionRevision;
       applyState(batch, stillSelected ? id : runList.value);
       if (stillSelected) byId("alternate-setup").hidden = true;
       populatePipelines(pipelineKey(attempt.pipeline));
-      notice(phaseNames[attempt.phase] + " accepted. " + photoPrompts[phase.value]);
+      notice(phaseNames[attempt.phase] + " accepted.");
       return stillSelected;
     });
     if (accepted) byId("files").focus();
@@ -385,15 +342,18 @@ function initImage() {
     await refresh(result.summary.id);
     if (generation === selectionRevision) await showResult(result.summary.id);
   }));
-  byId("replay").addEventListener("click", () => action(async () => {
-    notice("Replaying attempt…");
-    const generation = selectionRevision;
-    const result = await post("/api/studio/batch", {action: "replay", id: runList.value});
-    if (generation !== selectionRevision) return;
+  async function rerun(all) {
+    await loadMetadata();
+    notice(all ? "Rerunning play photos in order…" : "Rerunning photo…");
+    const result = await post("/api/studio/batch", {
+      action: all ? "rerun-play" : "replay", id: runList.value, players: Number(byId("players").value), ...runOptions(),
+    });
     await refresh(result.summary.id);
-    if (generation === selectionRevision) await showResult(result.summary.id);
-    notice(result.issue ?? "Replay saved.", !!result.issue);
-  }));
+    await showResult(result.summary.id);
+    notice(result.issue ?? "Rerun complete.", !!result.issue);
+  }
+  byId("replay").addEventListener("click", () => action(() => rerun(false)));
+  byId("rerun-play").addEventListener("click", () => action(() => rerun(true)));
 }
 
 function setPosition(position) {
@@ -517,7 +477,7 @@ function initVideo() {
     action(async () => {
       clearSelection();
       await loadMetadata();
-      if (!pipeline.value) populatePipelines(defaultPipeline());
+      if (!pipeline.value) populatePipelines(defaultPipeline);
       notice("Opening recording…");
       showRecording(await post("/api/studio/video/open", {path: byId("recording-path").value,
         offset: Number(byId("offset").value)}));
@@ -586,7 +546,7 @@ function initVideo() {
   if (sessionStorage.getItem("vision-recording")) {
     action(async () => {
       await loadMetadata();
-      populatePipelines(defaultPipeline());
+      populatePipelines(defaultPipeline);
       const previous = JSON.parse(sessionStorage.getItem("vision-recording"));
       try {
         await get("/api/studio/video/frame?" + new URLSearchParams({recording: previous.id, index: 0, format: "info"}));
@@ -739,11 +699,6 @@ function initAlgorithms() {
   import("./compare.js").catch(error => notice(error.message, true));
 }
 
-function defaultPipeline() {
-  if (page === "video" || (page === "image" && byId("phase").value !== "standalone")) return "photo-game@2";
-  return "standalone-photo@2";
-}
-
 async function init() {
   markPage();
   pipeline.addEventListener("change", () => {
@@ -776,16 +731,14 @@ async function init() {
   });
   ({image: initImage, video: initVideo, algorithms: initAlgorithms})[page]();
   const requested = new URLSearchParams(location.search).get("result");
-  if (requested && page === "image") {
+  if (page === "image") {
     await Promise.all([loadMetadata(), refresh(requested)]);
-    const attempt = state.attempts.find(item => item.id === requested && item.workflow === "image");
-    if (attempt && !attempt.historical) {
-      photoMode = attempt.phase === "standalone" ? "standalone" : "game";
-      byId("phase").value = attempt.phase;
-      byId("players").value = state.players;
-      populatePipelines(pipelineKey(attempt.pipeline));
-      renderPhotoWorkflow();
-    }
+    phase = state.opening ? "gameplay" : state.setup ? "start" : "setup";
+    byId("players").value = state.players;
+    const active = state.attempts.find(item => item.id === (state.opening || state.setup));
+    populatePipelines(active ? pipelineKey(active.pipeline) : defaultPipeline);
+    renderPhotoWorkflow();
+    if (!state.attempts.some(item => item.id === requested)) return;
   }
   if (requested) await showResult(requested);
 }

@@ -111,6 +111,7 @@ export async function showFrame(url, name, display, setupPreview = false, liveRe
   replaying = liveReplay;
   byId("viewer").hidden = false;
   for (const id of ["stage-tabs", "inspection-result", "inspection-diagnostics"]) byId(id).hidden = !display;
+  stageTabs.querySelector('[data-stage="pieces"]').hidden = setupPreview;
   byId("frame-comparison").classList.toggle("preview-only", !display);
   image.id = original.id;
   image.alt = original.alt;

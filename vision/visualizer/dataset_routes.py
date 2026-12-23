@@ -12,7 +12,8 @@ from ..dataset.export import export_model
 from ..dataset import boards, grid
 from ..dataset.predictions import predictions
 from ..frame.video import Recording, register_frame
-from .dataset_proposals import current_proposals, dataset_proposal_action, input_frame, proposal_review, references
+from .dataset_proposals import (current_proposals, dataset_proposal_action, input_frame, proposal_review,
+                                references, store_references)
 
 
 def catalog_data(db):
@@ -135,6 +136,27 @@ def dataset_post(server, kind, data, *, image=None):
         server.open_catalogs[key] = path
         return {"id": key, "contents": contents}
     with closing(connect(opened_catalog(server, data))) as db:
+        if kind == "/from-image":
+            studio = server.studio
+            item = studio.result(data["id"])["summary"]
+            if item["workflow"] != "image" or item["batch"] != studio.batch_id or studio.stale_image(item):
+                raise ValueError("Choose a photo from the current sequence.")
+            setup, opening = item["setup"], item["opening"]
+            if item["id"] == studio.setup:
+                setup = item["id"]
+            if item["id"] == studio.opening:
+                opening = item["id"]
+            source = data.get("source")
+            current = references(db, source) if source else {}
+            if setup and current and (current["setup_run"] != setup or
+                                     (opening and current["start_run"] not in (None, opening))):
+                raise ValueError("This game uses different markers. Review its references before importing.")
+            result = boards.import_board(db, studio.source(item["id"]), source=source, game=data.get("game"))
+            if setup:
+                studio.keep_image_references(setup, opening)
+                store_references(db, result["source"], setup, opening or current.get("start_run"))
+                boards.write_labels(db)
+            return result
         if kind == "/upload":
             return boards.import_board(db, image, source=data.get("source"), game=data.get("game"))
         if kind == "/csv":

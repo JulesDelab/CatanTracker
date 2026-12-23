@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Algorithms · Catan Vision</title>
+  <title>Pipelines · Catan Vision</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -12,9 +12,9 @@
     <div class="topbar-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
       <nav class="page-links" aria-label="Vision workspaces">
-        <a href="/image">Image Processing</a>
+        <a href="/image">Images</a>
         <a href="/video">Video Processing</a>
-        <a href="/algorithms">Algorithms</a>
+        <a href="/algorithms">Pipelines</a>
         <a href="/dataset">Dataset</a>
       </nav>
     </div>
@@ -23,7 +23,7 @@
     <div class="results">
       <div id="notice" class="notice" role="status" hidden></div>
       <section class="panel work-panel">
-        <h1>Algorithms</h1>
+        <h1>Pipelines</h1>
         <div class="workflow-switch" role="group" aria-label="Algorithm tools">
           <button type="button" data-algorithm-tool="results" aria-controls="algorithm-results" aria-pressed="true">Inspect a result</button>
           <button type="button" data-algorithm-tool="compare" aria-controls="algorithm-compare" aria-pressed="false">Compare runs</button>
@@ -51,7 +51,7 @@
       <div class="results" id="algorithm-results">
         <section class="panel work-panel">
           <div class="fields">
-            <button id="open-results" type="button">Open saved result</button>
+            <button id="open-results" type="button">Choose result</button>
             <div class="fields" id="result-panel" hidden>
               <label>Recognition result <select id="run-list"><option value="">Choose a result</option></select></label>
               <button id="close-result" type="button">Close result</button>
@@ -67,7 +67,7 @@
         <h2>Compare foreground thresholds</h2>
         <form id="compare-form" class="form-grid">
           <div class="fields">
-            <button type="button" id="compare-load">Load saved runs</button>
+            <button type="button" id="compare-load">Load runs</button>
             <label>Board Setup <select id="compare-setup" required></select></label>
             <label>Opening Complete <select id="compare-start" required></select></label>
             <label>In Play frame <select id="compare-frame" required></select></label>
