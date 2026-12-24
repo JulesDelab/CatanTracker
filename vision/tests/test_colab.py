@@ -12,11 +12,11 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from vision.dataset.annotations import save_review
-from vision.dataset.assets import review_image
-from vision.dataset.catalog import connect, sha256
-from vision.dataset.export import export_model
-from vision.dataset.grid import TOKENS, WORKFLOWS
+from vision.labeling.annotations import save_review
+from vision.labeling.assets import review_image
+from vision.labeling.catalog import connect, sha256
+from vision.labeling.export import export_model
+from vision.labeling.grid import TOKENS, WORKFLOWS
 from vision.tests.test_grid_dataset import populate
 from vision.tests.test_visualizer import running_server
 from vision.training.colab import prepare_colab
@@ -45,41 +45,54 @@ class ColabTests(unittest.TestCase):
                 self.assertIn(item["path"], archive.namelist())
         return meta
 
-    def test_token_workflow_and_piece_history_are_independent(self):
-        with running_server(catalog=self.catalog, workspace=self.root / "runs") as (_, request):
-            catalog = request("/api/dataset/open", {})["id"]
-            args = dict(catalog=catalog, model=TOKENS)
+    def test_token_and_piece_datasets_export_independent_histories(self):
+        datasets = self.root / "datasets"
+        with running_server(workspace=self.root / "runs", datasets_root=datasets) as (_, request):
+            def dataset(name, model, task, target):
+                folder = datasets / name
+                opened = request("/api/dataset/folder", {"name": name, "create": True,
+                                 "selection": {"task": task, "targets": [target]}})
+                populate(self.root, dataset=folder)
+                return dict(catalog=opened["id"], model=model, pipeline="photo-game@2", players=4)
+
+            def setup(args, frame):
+                body = dict(args, frame=frame, phase="setup")
+                marker = request("/api/dataset/marker", body)["preview"]["summary"]["id"]
+                request("/api/dataset/accept-marker", dict(body, id=marker))
+                request("/api/dataset/suitability", dict(body, decision="approved"))
+                return dict(body, setup=marker, reviewer="private reviewer")
+
+            args = dataset("numbers", TOKENS, "number", "number_token")
+            grid = dataset("robber", "grid-cnn", "tile", "robber")
             for frame in (1, 3):
-                body = dict(args, frame=frame, phase="setup", pipeline="photo-game@2", players=4)
-                setup = request("/api/dataset/marker", body)["preview"]["summary"]["id"]
-                request("/api/dataset/accept-marker", dict(body, id=setup))
+                submit = setup(args, frame)
+                body = dict(args, frame=frame)
                 data = request("/api/dataset/review?" + urlencode(body))
                 self.assertEqual(len(data["sites"]), 19)
                 self.assertEqual({s["head"] for s in data["sites"].values()}, {"number"})
-                request("/api/dataset/suitability", dict(body, decision="approved"))
-                submit = dict(body, setup=setup, reviewer="private reviewer")
                 for invalid in ("7", "city", "13", 5):
                     with self.assertRaises(HTTPError):
                         request("/api/dataset/labels", dict(submit, labels={"T11": {"class": invalid}}))
                 classes = WORKFLOWS[TOKENS]["heads"]["number"] + ["unknown", "occluded", "no_token"]
                 labels = {key: {"class": cls} for key, cls in zip(data["sites"], classes)}
                 request("/api/dataset/labels", dict(submit, labels=labels))
-                grid = dict(submit, model="grid-cnn")
-                self.assertFalse(request("/api/dataset/review?" + urlencode(grid))["history"])
-                request("/api/dataset/labels", dict(grid, labels={"T11": {"class": "absent"}}))
+                grid_review = dict(grid, frame=frame)
+                grid_submit = setup(grid, frame)
+                self.assertFalse(request("/api/dataset/review?" + urlencode(grid_review))["history"])
+                request("/api/dataset/labels", dict(grid_submit, labels={"T11": {"class": "absent"}}))
                 self.assertEqual(request("/api/dataset/review?" + urlencode(body))["history"][0]["labels"], labels)
             tokens = request("/api/dataset/export", dict(args, version="v1", colab=True))
             self.assertEqual(tokens["by_split"], dict(train=10, val=10, test=0))
             self.assertIn("number ready", tokens["readiness"][0])
             manifest = self.check_bundle(tokens)
             self.assertTrue(all("number_status" in r["template"] for r in manifest["samples"]))
-            pieces = request("/api/dataset/export", dict(args, model="grid-cnn", version="v1", colab=True))
+            pieces = request("/api/dataset/export", dict(grid, version="v1", colab=True))
             self.assertEqual(len(self.check_bundle(pieces)["samples"]), 2)
             self.assertIn("tile skipped", pieces["readiness"][-1])
 
     def test_yolo_bundle_omits_test_images_and_local_paths(self):
         with closing(connect(self.catalog)) as db:
-            from vision.dataset.catalog import add_source, add_frame
+            from vision.labeling.catalog import add_source, add_frame
             add_source(db, "holdout", "holdout", "test", "local", "holdout", "Example", "fixture", "test")
             path = self.root / "held-out.png"
             Image.new("RGB", (50, 50), "red").save(path)

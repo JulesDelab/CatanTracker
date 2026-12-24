@@ -8,13 +8,13 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from vision.dataset.annotations import import_external, import_revision, label_path, revisions, save_review
-from vision.dataset.assets import image_path, select_image, selected_image
-from vision.dataset.catalog import (
+from vision.labeling.annotations import import_external, import_revision, label_path, revisions, save_review
+from vision.labeling.assets import image_path, select_image, selected_image
+from vision.labeling.catalog import (
     LEGACY_SET, SCHEMA, add_frame, add_source, connect, frame_origins, sha256, status,
 )
-from vision.dataset.export import export_model
-from vision.dataset.predictions import save_predictions
+from vision.labeling.export import export_model
+from vision.labeling.predictions import save_predictions
 from vision.reporting.artifacts import atomic_write
 from vision.tests.test_catalog_runtime import png
 from vision.training.runtime import checked_dataset
@@ -93,13 +93,13 @@ class ModelWorkspaceTests(unittest.TestCase):
             atomic_write(target, data)
             raise OSError("interrupted after writing the image")
 
-        with patch("vision.dataset.assets.atomic_write", side_effect=interrupted_copy):
+        with patch("vision.labeling.assets.atomic_write", side_effect=interrupted_copy):
             with self.assertRaisesRegex(OSError, "interrupted"):
                 select_image(self.db, frame_id)
         self.assertIsNone(selected_image(self.db, frame_id))
         path.unlink()
         select_image(self.db, frame_id)
-        with patch("vision.dataset.annotations.atomic_write", side_effect=OSError("interrupted label write")):
+        with patch("vision.labeling.annotations.atomic_write", side_effect=OSError("interrupted label write")):
             with self.assertRaisesRegex(OSError, "interrupted"):
                 save_review(self.db, frame_id, "0 .5 .5 .2 .2", "reviewer", model="yolo26n")
         self.assertFalse(label_path(self.db, frame_id, "yolo26n").exists())

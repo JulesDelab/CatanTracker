@@ -11,14 +11,16 @@ from time import perf_counter
 from types import SimpleNamespace
 
 from ..board.pieces.buildings import template_inputs
-from ..dataset.catalog import sha256 as file_hash
+from ..labeling.catalog import sha256 as file_hash
+from ..paths import DATA_ROOT, DEFAULTS_ROOT
 from ..reporting.artifacts import input_hashes, pipeline_version, write_json
 from . import photo
 from .game import Game
 from .snapshot import read_snapshot
 
 
-DEFINITIONS = Path(__file__).with_name("definitions")
+DEFINITIONS = DEFAULTS_ROOT / "pipelines"
+CUSTOM_DEFINITIONS = DATA_ROOT / "settings" / "pipelines"
 SAVE_LOCK = Lock()
 SNAPSHOT_DEFAULTS = dict(
     board=None, tray=None, locate_board=False, locate_tray=False, read_pieces=False, read_hexes=False,
@@ -50,7 +52,8 @@ class FrameRun:
 def definition_files(root, name):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
         raise ValueError("Use a pipeline ID with lowercase letters, digits and hyphens.")
-    return {int(path.stem[1:]): path for path in (root / name).glob("v*.json")
+    roots = (root, CUSTOM_DEFINITIONS) if root == DEFINITIONS else (root,)
+    return {int(path.stem[1:]): path for folder in roots for path in (folder / name).glob("v*.json")
             if re.fullmatch(r"v[1-9][0-9]*", path.stem)}
 
 
@@ -69,9 +72,10 @@ def load_definition(pipeline, root=DEFINITIONS):
 
 
 def definitions(root=DEFINITIONS):
-    return [load_definition(f"{folder.name}@{version}", root)
-            for folder in sorted(root.iterdir()) if folder.is_dir()
-            for version in sorted(definition_files(root, folder.name))]
+    roots = (root, CUSTOM_DEFINITIONS) if root == DEFINITIONS else (root,)
+    names = {folder.name for base in roots if base.is_dir() for folder in base.iterdir() if folder.is_dir()}
+    return [load_definition(f"{name}@{version}", root)
+            for name in sorted(names) for version in sorted(definition_files(root, name))]
 
 
 def is_executable(definition):
@@ -119,7 +123,8 @@ def save_definition(root, source, pipeline_id, name, options, *, checkpoint=KEEP
             if checkpoint is not None:
                 checkpoint = Path(checkpoint).resolve(strict=True)
                 saved["model_binding"].update(checkpoint=str(checkpoint), checkpoint_sha256=file_hash(checkpoint))
-        write_json(root / pipeline_id / f"v{version}.json", saved)
+        destination = CUSTOM_DEFINITIONS if root == DEFINITIONS else root
+        write_json(destination / pipeline_id / f"v{version}.json", saved)
         return saved
 
 

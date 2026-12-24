@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from ..dataset.catalog import sha256
+from ..labeling.catalog import sha256
 from ..reporting.artifacts import scratch_directory
 
 

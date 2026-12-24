@@ -19,8 +19,10 @@ class BoardImportTests(unittest.TestCase):
     def test_direct_files_and_reviews(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with running_server(catalog=root / "catalog.sqlite3", workspace=root / "runs") as (_, request):
-                opened = request("/api/dataset/open", {"create": True})
+            dataset = root / "datasets" / "pieces"
+            with running_server(workspace=root / "runs", datasets_root=dataset.parent) as (_, request):
+                opened = request("/api/dataset/folder", {"name": dataset.name, "create": True,
+                                 "selection": {"task": "boxes", "targets": ["settlement"]}})
                 catalog = opened["id"]
                 folder = Path(opened["contents"]["board_folder"])
 
@@ -28,7 +30,7 @@ class BoardImportTests(unittest.TestCase):
                     return request("/api/dataset/upload?" + urlencode(dict(catalog=catalog, **options)), blob)
 
                 def labels():
-                    with (folder / "labels.csv").open(encoding="utf-8-sig", newline="") as stream:
+                    with (dataset / "labels.csv").open(encoding="utf-8-sig", newline="") as stream:
                         return list(csv.DictReader(stream))
 
                 board = BoardSample()
@@ -55,41 +57,29 @@ class BoardImportTests(unittest.TestCase):
                 for frame in frames:
                     body = dict(catalog=catalog, frame=frame["id"], reviewer="QA")
                     request("/api/dataset/suitability", dict(body, decision="approved"))
-                    request("/api/dataset/labels", dict(body, model="yolo26n", text="1 .5 .4 .2 .3"))
-                    if frame["id"] == 2:
-                        continue
-                    setup = request("/api/dataset/marker", dict(body, phase="setup", players=4,
-                                    pipeline="photo-game@2"))["preview"]["summary"]["id"]
-                    request("/api/dataset/accept-marker", dict(body, id=setup))
-                    for model, key, cls in [("grid-cnn", "V01", "empty"), ("number-tokens", "T11", "6")]:
-                        args = dict(catalog=catalog, frame=frame["id"], model=model)
-                        request("/api/dataset/review?" + urlencode(args))
-                        item = dict(body, model=model, setup=setup, labels={key: {"class": "unknown"}})
-                        old = request("/api/dataset/labels", item)
-                        request("/api/dataset/labels", dict(item, base=old["revision"], labels={key: {"class": cls}}))
-                rows = [r for r in labels() if r["filename"] == "000001.png"]
-                self.assertEqual({r["class"] for r in rows}, {"empty", "6", "settlement"})
-                self.assertEqual(len(rows), 3)
-                self.assertEqual(rows[-1]["cx_norm"], "0.5")
-                for model in ("grid-cnn", "number-tokens", "yolo26n"):
-                    export = request("/api/dataset/export", dict(catalog=catalog, model=model, version="test1",
-                                     train_percent=60, split_seed=6, colab=True))
-                    with ZipFile(export["archive"]) as bundle:
-                        meta = json.loads(bundle.read("manifest.json"))
-                        samples = meta["samples"]
-                        self.assertEqual(len({r["group_id"] for r in samples if r["split"] == "train"}), 3)
-                    cells = json.loads(Path(export["notebook"]).read_text(encoding="utf-8"))["cells"]
-                    self.assertIn("TRAIN_PERCENT = 60", "".join(cells[1]["source"]))
-                    scratch = root / model
-                    scratch.mkdir()
-                    ns = dict(manifest=meta, root=scratch, TRAIN_PERCENT=80, SPLIT_SEED=6, json=json)
-                    exec("".join(cells[2]["source"]), ns)
-                    self.assertEqual(list(ns["assignments"].values()).count("train"), 4)
-                    if model == "yolo26n":
-                        paths = detector_lists(scratch, scratch, samples)
-                        for name, path in paths.items():
-                            self.assertEqual(Path(path).read_text().splitlines(),
-                                             [str(scratch / r["path"]) for r in samples if r["split"] == name])
+                    request("/api/dataset/labels", dict(body, model="yolo26n", text="0 .5 .4 .2 .3"))
+                csv_file = request("/api/dataset/csv", dict(catalog=catalog))["file"]
+                self.assertEqual(Path(csv_file), dataset / "labels.csv")
+                [row] = [r for r in labels() if r["filename"] == "000001.png"]
+                self.assertEqual((row["class"], row["class_id"], row["cx_norm"]), ("settlement", "0", "0.5"))
+                export = request("/api/dataset/export", dict(catalog=catalog, model="yolo26n", version="test1",
+                                 train_percent=60, split_seed=6, colab=True))
+                self.assertEqual(Path(export["dataset"]), dataset / "exports" / "yolo26n" / "test1" / "data.yaml")
+                with ZipFile(export["archive"]) as bundle:
+                    meta = json.loads(bundle.read("manifest.json"))
+                    samples = meta["samples"]
+                    self.assertEqual(len({r["group_id"] for r in samples if r["split"] == "train"}), 3)
+                cells = json.loads(Path(export["notebook"]).read_text(encoding="utf-8"))["cells"]
+                self.assertIn("TRAIN_PERCENT = 60", "".join(cells[1]["source"]))
+                scratch = root / "split"
+                scratch.mkdir()
+                ns = dict(manifest=meta, root=scratch, TRAIN_PERCENT=80, SPLIT_SEED=6, json=json)
+                exec("".join(cells[2]["source"]), ns)
+                self.assertEqual(list(ns["assignments"].values()).count("train"), 4)
+                paths = detector_lists(scratch, scratch, samples)
+                for name, path in paths.items():
+                    self.assertEqual(Path(path).read_text().splitlines(),
+                                     [str(scratch / r["path"]) for r in samples if r["split"] == name])
                 self.assertTrue(all(f["split"] == "train" for f in request("/api/dataset?catalog=" + catalog)["frames"]))
 
     def test_split_validation_and_holdout(self):

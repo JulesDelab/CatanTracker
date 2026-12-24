@@ -80,7 +80,7 @@ All readers report the same location ID, capture time, visibility, observed clas
 
 1. Split by physical game before extracting frames or crops. Keep all views of a game together. Include sparse openings, crowded boards, adjacent pieces of similar color, off-center pieces, glare, hand occlusion and camera shifts. Keep continuous clips for timing and recovery tests.
 2. Independently review each sampled frame against the Setup IDs. Record visible occupancy, type, color, verified empty sites and unreadable locations. Review boxes for the same objects for YOLO training. Keep obscured or unreviewed sites out of supervised crop labels. Include hard negatives such as empty vertices beside roads.
-3. Derive both training sets from the same reviewed games and frames. Store location labels separately from the [seven-class YOLO format](dataset/ANNOTATION.md). Use its existing class IDs and filter predictions to the four piece classes. Record source frames, label revisions, crop settings, weights and pipeline versions for replay.
+3. Derive both training sets from the same reviewed games and frames. Store location labels separately from the [seven-class YOLO format](labeling/ANNOTATION.md). Use its existing class IDs and filter predictions to the four piece classes. Record source frames, label revisions, crop settings, weights and pipeline versions for replay.
 
 #### Run and score the comparison
 
@@ -109,7 +109,7 @@ The [visualizer](visualizer/README.md) already supports inspecting a single phot
 
 ### Number-template bank
 
-Automatic replay uses a [bundled bank](board/layout/replay-number-templates.json). Dataset reviews record printed values for training and comparison. Saving those reviews does not rebuild the bank.
+Automatic replay uses a [bundled bank](data/defaults/calibration/replay-number-templates.json). Dataset reviews record printed values for training and comparison. Saving those reviews does not rebuild the bank.
 
 - **Today** the [Setup utility](setup_board.py) builds a bank with `templates` from one clear training frame and a separate JSON map of Setup tile IDs to `number` and optional `upright_degrees`. It requires readable examples of all ten values. Its `resolve` operation reports readings for a second frame. A custom bank requires the visualizer startup option `--number-templates`.
 - **Proposed controls** let a reviewer select a training Setup in Dataset, confirm tile IDs and rotation, preview digit masks and resolve missing values. Save a versioned bank with source hashes. Let Image and Video Processing select the bank and show which one ran.
@@ -120,11 +120,11 @@ Automatic replay uses a [bundled bank](board/layout/replay-number-templates.json
 Grid CNN labels and YOLO boxes do not create silhouette templates. The [building reader](board/pieces/buildings.py) currently loads a manually prepared version 1 JSON sample list through the [snapshot tool](snapshot.py) with `--building-templates` or through the Python runner. There is no building-bank generator or visualizer selector.
 
 - **Proposed controls** let a reviewer pick isolated, known settlements and cities in full-resolution training photos from the same physical set. Use the projected intersection and scale as defaults. Confirm each sample's image, type, color, center (`frame_xy`) and neighboring tile-center distance (`tile_width`) in pixels. Preview the extracted silhouette and save a reusable bank.
-- **Check** that both types have a readable sample. Test rotations, lighting, scale and nearby roads on held-out games. Keep clipped, ambiguous or conflicting type evidence unresolved. Compare against current size and detector evidence before adding this option to game tracking. The [2025 review](archive/championship-2025/mid-review.json) leaves building types unknown.
+- **Check** that both types have a readable sample. Test rotations, lighting, scale and nearby roads on held-out games. Keep clipped, ambiguous or conflicting type evidence unresolved. Compare against current size and detector evidence before adding this option to game tracking. The [2025 review](tests/fixtures/championship-2025/mid-review.json) leaves building types unknown.
 
 ### Other developer controls
 
-Exact manual board and tray rectangles for a still, standalone JSON and HTML reports, optional provenance output and detector device, size and confidence overrides remain available through the [snapshot interface](frame/snapshot.py). Dataset's recording crop selects training pixels only. Consider adding region editing and downloadable reports if repeated framing checks need them. Keep batch automation and runtime tuning in developer tools.
+Exact manual board and tray rectangles for a still, standalone JSON and HTML reports, optional provenance output and detector device, size and confidence overrides remain available through the [snapshot interface](pipelines/snapshot_cli.py). Dataset's recording crop selects training pixels only. Consider adding region editing and downloadable reports if repeated framing checks need them. Keep batch automation and runtime tuning in developer tools.
 
 The local server currently needs a separate start. A desktop launcher could start it and open the browser. Dataset prepares files for training and checkpoint evaluation outside the visualizer. **Compare runs** currently varies a foreground threshold. A paired grid CNN versus YOLO evaluation still needs location matching and scoring across the same games.
 
@@ -236,11 +236,11 @@ The 2025 final supplied the first board examples. A playback check found a full 
 
 The broadcast cuts between a full overhead shot and a smaller inset. Use the physical board crop and disregard broadcast score and roll graphics. Mark unclear details unknown. Treat the two views as samples from one game for dataset splitting. Playback verified the board views. A complete physical throw sequence and a stable dice-tray view remain unverified in the sampled footage.
 
-The 2022 fixture screenshots are grouped by semifinal and final in the [screenshot log](fixtures/screenshots.json). The [semifinal at 3:47:32](https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13652s) shows a throw of 5 + 2 followed by hand occlusion over the robber. The [final at 6:13:55](https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22435s) shows dice pickup, a new throw, and settling. The clips support short replay checks with broadcast cuts and a moving tray.
+The 2022 fixture screenshots are grouped by semifinal and final in the [screenshot log](data/images/screenshots.json). The [semifinal at 3:47:32](https://www.youtube.com/watch?v=JyDJqtv4DtU&t=13652s) shows a throw of 5 + 2 followed by hand occlusion over the robber. The [final at 6:13:55](https://www.youtube.com/watch?v=JyDJqtv4DtU&t=22435s) shows dice pickup, a new throw, and settling. The clips support short replay checks with broadcast cuts and a moving tray.
 
 ### Prepare the comparison data
 
-Use [Dataset](visualizer/README.md#dataset) for review and [versioned exports](dataset/README.md). Start the detector experiment with YOLO26n on diverse physical games, then try setup-specific training examples. Compare YOLO11n or YOLOv8n if the first results warrant it. A CPU smoke test with random weights establishes no recognition accuracy or deployment speed.
+Use [Dataset](visualizer/README.md#dataset) for review and [versioned exports](labeling/README.md). Start the detector experiment with YOLO26n on diverse physical games, then try setup-specific training examples. Compare YOLO11n or YOLOv8n if the first results warrant it. A CPU smoke test with random weights establishes no recognition accuracy or deployment speed.
 
 1. Identify stable, readable board-view segments. Track camera cuts, zooms, crops, replays, overlays and missing intervals. A broadcast replay is not a fresh physical placement.
 2. Sample diverse frames for object recognition and preserve contiguous clips for event/change detection. Thousands of neighboring frames do not represent thousands of independent board situations.

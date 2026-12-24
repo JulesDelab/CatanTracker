@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dataset · Catan Vision</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dataset.js"></script>
+</head>
+<body data-page="dataset">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Images</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Pipelines</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header"><h1>Dataset</h1></div>
+        <p id="dataset-handoff" class="muted" hidden></p>
+        <div id="dataset-picker" class="workflow-section">
+          <form id="folder-form" class="workflow-section">
+            <div class="fields">
+              <label id="dataset-choices" class="wide-field">Saved dataset
+                <select id="dataset-select" required disabled><option value="">Choose a dataset</option></select>
+              </label>
+              <label id="dataset-name-field" class="wide-field" hidden>Dataset name
+                <input id="new-dataset-name" placeholder="Settlements and cities" required disabled>
+              </label>
+              <button type="submit" id="open-dataset" class="primary" disabled>Open dataset</button>
+              <button type="button" id="create-dataset" aria-controls="dictionary" aria-expanded="false">Create dataset</button>
+            </div>
+            <p id="dataset-root" class="muted" hidden></p>
+            <div id="dictionary" class="workflow-section" hidden>
+              <div class="section-header">
+                <h2>What should the model detect?</h2>
+                <span id="target-count" aria-live="polite" class="muted"></span>
+              </div>
+              <div id="target-groups"></div>
+              <div id="target-settings" class="workflow-section" hidden>
+                <div class="fields">
+                  <label>Annotation format <select id="dataset-task"></select></label>
+                  <p id="task-note" class="muted"></p>
+                </div>
+                <div id="target-attributes" class="workflow-section"></div>
+                <div id="target-helpers" class="workflow-section">
+                  <strong>Detection assistance</strong>
+                  <div class="inline-controls">
+                    <label><input id="suggest-location" type="checkbox" checked><span id="location-title">Suggest boxes</span></label>
+                    <label><input id="suggest-type" type="checkbox" checked>Suggest piece type</label>
+                    <label><input id="suggest-color" type="checkbox">Suggest player color</label>
+                  </div>
+                  <p class="muted" id="helper-note"></p>
+                </div>
+              </div>
+              <div class="inline-controls">
+                <button type="submit" class="primary" id="save-dataset" disabled>Create and open</button>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div id="dataset-opened" class="inline-controls" hidden>
+          <strong id="dataset-name"></strong>
+          <span id="dataset-summary" class="muted"></span>
+          <button type="button" id="close-dataset">Close dataset</button>
+        </div>
+      </section>
+      <div id="dataset-content" class="results" hidden>
+      <section class="panel work-panel" id="board-import">
+        <div class="section-header">
+          <h2>Add board images</h2>
+          <button type="button" id="refresh-csv" disabled>Refresh CSV</button>
+        </div>
+        <form class="fields" id="board-form">
+          <label id="board-input-field" hidden>Image source
+            <select id="board-input">
+              <option value="image">Inspected photo</option>
+              <option value="files">Upload files</option>
+            </select>
+          </label>
+          <label>Physical game <select id="board-source"></select></label>
+          <label id="game-field">Game name <input id="board-game" required maxlength="100" placeholder="Friday game 1"></label>
+          <label id="board-files-field">Board photos <input id="board-files" type="file" accept="image/png,image/jpeg,.jpg,.jpeg,.png" multiple required></label>
+          <button id="board-add" class="primary" type="submit">Add images</button>
+        </form>
+        <div class="inline-controls" id="board-handoff" hidden>
+          <img id="board-preview" width="96" alt="Inspected board photo">
+          <p class="muted">Add this photo to copy the original and its available Setup and opening references into the selected game.</p>
+        </div>
+        <p id="board-files-help" class="muted">Choose PNG or JPEG files from one game. Keep its Setup and later photos together. Choose the training split at export or in Colab.</p>
+        <p id="board-storage" class="muted"></p>
+        <p id="board-status" role="status" hidden></p>
+      </section>
+      <section class="panel work-panel">
+        <div class="section-header"><h2>Choose what to review</h2></div>
+        <div class="fields">
+          <label>Dataset image <select id="frame"></select></label>
+        </div>
+        <p id="selection-help" class="muted" aria-live="polite"></p>
+        <div id="frame-actions" class="inline-controls" hidden>
+          <label>Image suitability <select id="suitability" disabled><option>unreviewed</option><option>approved</option><option>rejected</option></select></label>
+        </div>
+        <p id="image-info" class="muted" hidden></p>
+      </section>
+      <section class="panel work-panel">
+        <details id="capture-frame">
+          <summary>Add a recording frame</summary>
+          <p class="muted" id="capture-help" aria-live="polite"></p>
+          <form id="attach-form" class="fields" hidden>
+            <label>Source <select id="attach-source" required></select></label>
+            <button type="submit">Register open recording</button>
+          </form>
+          <form id="copy-form" class="fields">
+            <label>Recording <select id="media" required></select></label>
+            <label>Frame index <input id="decoded-index" type="number" min="0" value="0" required></label>
+            <label>Optional crop (left, top, right, bottom) <input id="crop" placeholder="0, 0, 1280, 720"></label>
+            <button class="primary" type="submit">Copy into models</button>
+          </form>
+
+        </details>
+        <details id="source-registration">
+          <summary>Register a local game source</summary>
+          <form id="source-form" class="fields">
+            <label>Source ID <input name="id" required></label>
+            <label>Physical game group <input name="group" required></label>
+            <label>Catalog default <select name="split"><option value="train">Training pool</option><option value="val">Validation</option><option value="test">Held-out test</option></select></label>
+            <label>Local source identifier <input name="locator" required></label>
+            <label>Title <input name="title" required></label>
+            <label>Provenance <input name="provenance" required></label>
+            <label>Reuse notes <input name="reuse_notes" required></label>
+            <button type="submit">Register source</button>
+          </form>
+        </details>
+      </section>
+      <section class="panel work-panel" id="dataset-calibration" hidden>
+        <div class="section-header">
+          <div><h2 id="calibration-title">Board Setup and Opening Complete</h2><p id="calibration-status" aria-live="polite"></p></div>
+        </div>
+        <p id="calibration-help" class="muted">Use a clear board before placements for Setup. Opening Complete is only needed for piece suggestions.</p>
+        <div class="fields">
+          <label>Pipeline <select id="proposal-pipeline"></select></label>
+          <label>Players <select id="calibration-players"><option value="4">4</option><option value="3">3</option></select></label>
+          <button type="button" id="dataset-setup">Preview as Board Setup</button>
+          <button type="button" id="dataset-start">Preview as Opening Complete</button>
+          <button type="button" id="suggest-grid" class="primary" hidden>Suggest piece labels</button>
+          <button type="button" id="reuse-video" hidden>Reuse Video markers</button>
+          <button type="button" id="reuse-image">Reuse Image markers</button>
+        </div>
+        <div class="fields" id="accepted-markers"></div>
+        <div id="marker-preview" hidden>
+          <figure class="trace-figure">
+            <canvas id="marker-image" aria-label="Preview with the proposed board grid"></canvas>
+            <figcaption id="marker-status" aria-live="polite"></figcaption>
+          </figure>
+          <div class="fields">
+            <button type="button" id="marker-accept" class="primary">Accept marker</button>
+            <button type="button" id="marker-orient" hidden>Try other orientation</button>
+            <a id="marker-inspect">Inspect this run</a>
+          </div>
+        </div>
+      </section>
+      <section class="panel work-panel" id="grid-panel" hidden>
+        <div class="section-header">
+          <h2 id="grid-title">Grid CNN · Review locations</h2>
+          <span class="muted" id="grid-progress" aria-live="polite"></span>
+        </div>
+        <p id="grid-message" role="status"></p>
+        <div class="grid-editor" id="grid-editor" hidden>
+          <div>
+            <div class="workflow-switch" id="grid-heads" role="group" aria-label="Location type"></div>
+            <canvas id="grid-board" role="img" aria-label="Board locations. Use the location menu to select a site."></canvas>
+            <p class="muted">Select a ring or choose its ID. Open rings are unreviewed. A dash means empty or absent. A question mark means excluded.</p>
+          </div>
+          <div class="grid-inspector">
+            <div class="fields">
+              <label>Location <select id="grid-site"></select></label>
+              <button type="button" id="grid-next">Next unreviewed</button>
+            </div>
+            <figure>
+              <canvas id="grid-crop" width="64" height="64" aria-label="Selected CNN crop"></canvas>
+              <figcaption id="grid-caption"></figcaption>
+            </figure>
+            <div class="workflow-section" id="grid-suggestions" hidden>
+              <p id="grid-suggestion" class="muted" aria-live="polite"></p>
+              <div class="inline-controls">
+                <button type="button" id="grid-apply">Use suggestion</button>
+                <button type="button" id="grid-next-suggestion">Next suggestion</button>
+              </div>
+            </div>
+            <div class="workflow-switch" id="grid-classes" role="group" aria-label="Location label"></div>
+            <label id="grid-color-field" hidden>Piece color (optional)
+              <input id="grid-color" list="grid-colors" placeholder="Unknown" maxlength="40">
+              <datalist id="grid-colors"><option>blue</option><option>red</option><option>orange</option><option>white</option></datalist>
+            </label>
+            <label id="grid-color-menu" hidden>Piece color (optional) <select id="grid-color-choice"></select></label>
+            <p class="muted" id="grid-help"></p>
+          </div>
+        </div>
+        <form class="fields" id="grid-form" hidden>
+          <label>Reviewer <input id="grid-reviewer" required></label>
+          <label>Notes <input id="grid-notes"></label>
+          <button class="primary" type="submit">Save reviewed locations</button>
+          <span id="grid-status" role="status"></span>
+        </form>
+        <details><summary>Revision history</summary><div id="grid-history" class="revision-list"></div></details>
+      </section>
+      <section class="panel work-panel" id="annotation-tools" aria-label="Annotation tools" hidden>
+          <div class="fields">
+            <label>Class for new boxes <select id="box-class"></select></label>
+            <button type="button" id="generate-proposals" class="primary">Generate proposals</button>
+            <a id="proposal-inspect" hidden>Inspect proposal run</a>
+            <button type="button" id="undo-box">Remove last box</button>
+          </div>
+          <div id="proposal-queue" class="fields" hidden>
+            <label>Pending proposals <select id="proposal-select"></select></label>
+            <button type="button" id="proposal-use">Use selected</button>
+            <button type="button" id="proposal-use-all">Use all pending</button>
+            <button type="button" id="proposal-reject">Reject selected</button>
+          </div>
+      </section>
+      <div class="comparison" id="comparison" hidden>
+        <section class="panel image-panel">
+          <div class="panel-heading"><h2>Selected image</h2></div>
+          <div class="image-well"><img id="image" alt="Selected dataset image"></div>
+          <div id="image-dimensions" class="image-caption"></div>
+        </section>
+        <section class="panel image-panel">
+          <div class="panel-heading">
+            <h2>Bounding boxes</h2>
+          </div>
+          <div class="image-well" id="box-well"><canvas id="boxes" aria-label="Bounding-box editor" role="img"></canvas></div>
+          <div id="box-status" class="image-caption">Drag to add a box using the selected class.</div>
+          <div class="fields label-tools" id="draft-boxes" hidden>
+            <label>Draft boxes <select id="draft-box"></select></label>
+          </div>
+          <div id="box-selection" class="fields label-tools" hidden>
+            <label>Selected class <select id="selected-class"></select></label>
+            <div class="fields" id="box-attributes" hidden></div>
+            <button type="button" id="box-remove">Remove box</button>
+          </div>
+        </section>
+      </div>
+      <section class="panel work-panel" id="review-panel" hidden>
+        <div class="section-header"><div><h2>Review labels</h2><p id="review-status" aria-live="polite"></p></div></div>
+        <form id="review-form" class="form-grid">
+          <div class="fields">
+            <label>Reviewer <input id="reviewer" required></label>
+            <label>Notes <input id="review-notes"></label>
+            <label class="inline-check"><input id="empty" type="checkbox"> Reviewed empty</label>
+            <button class="primary" type="submit">Save reviewed revision</button>
+          </div>
+        </form>
+        <details>
+          <summary>Revision history</summary>
+          <div id="history" class="revision-list"></div>
+        </details>
+      </section>
+      <section class="panel work-panel" id="export-panel" hidden>
+        <details id="export-options">
+          <summary>Export dataset</summary>
+          <p class="muted" id="export-model"></p>
+          <div class="fields">
+            <label>Training split <select id="split-mode">
+              <option value="percent">Percentage of games</option>
+              <option value="assigned">Keep game assignments</option>
+            </select></label>
+            <label id="percent-field">Train (%) <input form="export-form" id="train-percent" type="number" min="1" max="99" value="80" required></label>
+            <label id="seed-field">Split seed <input form="export-form" id="split-seed" type="number" min="0" max="2147483647" value="42" required></label>
+          </div>
+          <p class="muted" id="split-summary" aria-live="polite"></p>
+          <form id="export-form" class="fields">
+            <label>Export version <input id="export-version" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" placeholder="v1" required></label>
+            <label class="inline-check"><input id="export-colab" type="checkbox" checked> Prepare Google Colab notebook and ZIP</label>
+            <button class="primary" type="submit">Export dataset</button>
+          </form>
+          <p class="muted">Colab files stay on this computer. The ZIP includes training and validation data only. Upload the notebook first, then choose the ZIP when prompted.</p>
+          <p id="export-result" class="muted" aria-live="polite" hidden></p>
+        </details>
+      </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

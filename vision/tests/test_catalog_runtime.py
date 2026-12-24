@@ -12,9 +12,9 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch
 
-from vision.dataset import catalog as lab
-from vision.dataset.annotations import annotate, parse_yolo
-from vision.dataset.export import export_dataset
+from vision.labeling import catalog as lab
+from vision.labeling.annotations import annotate, parse_yolo
+from vision.labeling.export import export_dataset
 from vision.training import runtime
 
 
@@ -188,7 +188,7 @@ class CatalogTests(unittest.TestCase):
         self.frame("b", (0, 0, 1), approved=False)
         weights = self.root / "fake-local-weights.pt"
         weights.write_bytes(b"test-only-never-loaded")
-        config = json.loads((runtime.MODEL_ROOT / "experiment.json").read_text())
+        config = json.loads(runtime.BENCHMARK_CONFIG.read_text())
         config["models"] = [str(weights), str(self.root / "missing.pt")]
         jobs, missing, images = runtime.make_jobs(self.db, config, "val", 30)
         self.assertEqual([x["frame_id"] for x in images], [val])
@@ -196,7 +196,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(missing), 1)
 
     def test_dry_run_does_not_invent_measurements(self):
-        config = json.loads((runtime.MODEL_ROOT / "experiment.json").read_text())
+        config = json.loads(runtime.BENCHMARK_CONFIG.read_text())
         config["models"] = [str(self.root / "absent.pt")]
         config_path = self.root / "experiment.json"
         config_path.write_text(json.dumps(config))
@@ -211,11 +211,11 @@ class RuntimeTests(unittest.TestCase):
     def test_absent_weights_fail_before_importing_runtime(self):
         with patch.object(runtime, "require_modules") as imports:
             with self.assertRaises(FileNotFoundError):
-                runtime.load_model(lab.ROOT / "models" / "no-model.pt", "cpu", 4)
+                runtime.load_model(runtime.MODEL_ROOT / "no-model.pt", "cpu", 4)
             imports.assert_not_called()
 
     def test_invalid_config_is_rejected(self):
-        baseline = json.loads((runtime.MODEL_ROOT / "experiment.json").read_text())
+        baseline = json.loads(runtime.BENCHMARK_CONFIG.read_text())
         runtime.validate_config(baseline)
         for key, value in (("batch", 4), ("precision", "float16"), ("image_sizes", [321]),
                            ("warmup", 0), ("iterations", 1.5), ("devices", ["cuda:0"]),
@@ -240,7 +240,7 @@ class RuntimeTests(unittest.TestCase):
         code = ("import socket; from vision.training.runtime import offline; offline(); "
                 "s=socket.socket(); "
                 "\ntry:\n s.connect(('127.0.0.1', 9))\nexcept RuntimeError as e:\n print(e)\nelse:\n raise AssertionError('network guard failed')")
-        process = subprocess.run([sys.executable, "-c", code], cwd=lab.ROOT.parent,
+        process = subprocess.run([sys.executable, "-c", code], cwd=runtime.VISION_ROOT.parent,
                                  capture_output=True, text=True, timeout=10)
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertIn("Network disabled", process.stdout)

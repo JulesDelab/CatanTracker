@@ -1,14 +1,13 @@
 """Local, rotation-tolerant reading of printed number tokens."""
 
-from pathlib import Path
-
+from ...paths import DEFAULTS_ROOT
 from ..pixels import components
 
 
 NUMBERS = (2, 3, 4, 5, 6, 8, 9, 10, 11, 12)
 INVENTORY = tuple(1 if number in (2, 12) else 2 for number in NUMBERS)
 SIDE = 48
-DEFAULT_REPLAY_TEMPLATES = Path(__file__).with_name("replay-number-templates.json")
+DEFAULT_REPLAY_TEMPLATES = DEFAULTS_ROOT / "calibration" / "replay-number-templates.json"
 
 
 class NormalizedTemplates(dict):

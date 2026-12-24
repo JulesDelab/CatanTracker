@@ -16,20 +16,22 @@ import tempfile
 import time
 from pathlib import Path
 
-from ..dataset.catalog import (ROOT as VISION_ROOT, CLASSES, CLASS_MAP, SPLITS, connect, default_db, frame_rows, now, sha256)
-from ..dataset.annotations import parse_yolo
-from ..dataset.assets import image_path, selected_image
-from ..frame.video import sample_video
+from ..labeling.catalog import CLASSES, CLASS_MAP, SPLITS, connect, default_db, frame_rows, now, sha256
+from ..paths import DATA_ROOT, DEFAULTS_ROOT, VISION_ROOT
+from ..labeling.annotations import parse_yolo
+from ..labeling.assets import image_path, selected_image
+from ..recordings import sample_video
 from .split import assign_games, detector_lists
 
-ROOT = Path(__file__).resolve().parent
-MODEL_ROOT = VISION_ROOT / "models"
+MODEL_ROOT = DATA_ROOT / "models"
+BENCHMARK_CONFIG = DEFAULTS_ROOT / "models" / "experiment.json"
+RUNS = DATA_ROOT / "runs" / "training"
 
 
 def offline():
     """Disable Ultralytics auto-install/telemetry and reject all IP connections in this process."""
     os.environ.update(YOLO_OFFLINE="true", YOLO_AUTOINSTALL="false", YOLO_VERBOSE="false",
-                      YOLO_CONFIG_DIR=str(ROOT / ".ultralytics"), WANDB_MODE="disabled",
+                      YOLO_CONFIG_DIR=str(DATA_ROOT / "settings" / "ultralytics"), WANDB_MODE="disabled",
                       COMET_MODE="DISABLED", CLEARML_OFFLINE_MODE="1")
     if not getattr(socket.socket.connect, "_catan_offline", False):
         original = socket.socket.connect
@@ -237,10 +239,6 @@ def make_jobs(db, config, split, image_limit):
     existing, missing = [], []
     for model in config["models"]:
         path = (MODEL_ROOT / model).resolve()
-        if not path.is_file() and not Path(model).is_absolute():
-            legacy = VISION_ROOT / "lab" / "models" / Path(model).name
-            if legacy.is_file():
-                path = legacy
         (existing if path.is_file() else missing).append(str(path))
     jobs = [dict(config, weights=weight, size=size, device=device, images=images)
             for weight in existing for size in config["image_sizes"] for device in config["devices"]]
@@ -342,7 +340,7 @@ def checked_dataset(path):
     # Accept only this lab's offline export; avoids remote URLs and autodownload hooks in arbitrary YAML.
     config = json.loads(path.read_text(encoding="utf-8"))
     allowed = {"path", "train", "val", "test", "names"}
-    if set(config) - allowed or list(config["names"].values()) != CLASSES:
+    if set(config) - allowed:
         raise ValueError("Use this lab's exported data.yaml with the fixed class schema")
     root = Path(config["path"]).resolve(strict=True)
     if root != path.parent:
@@ -351,8 +349,19 @@ def checked_dataset(path):
         if split in config and config[split] != f"images/{split}":
             raise ValueError("Dataset paths must use the lab export layout")
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    classes, mapping = CLASSES, CLASS_MAP
+    if "dataset" in manifest:
+        from ..labeling import portable
+        from ..labeling.dictionary import validate_frozen
+
+        selection = validate_frozen(manifest["dataset"])
+        if selection["task"] != "boxes" or manifest.get("schema_version") != 2:
+            raise ValueError("Expected a reviewed box dataset.")
+        classes, mapping = portable.classes(selection), portable.mapping_version(selection)
+    if config["names"] != {str(index): name for index, name in enumerate(classes)}:
+        raise ValueError("Use this lab's exported data.yaml with the fixed class schema")
     reviewed_manifest = manifest.get("schema_version") == 2
-    if reviewed_manifest and (manifest.get("classes") != CLASSES or manifest.get("class_map_version") != CLASS_MAP):
+    if reviewed_manifest and (manifest.get("classes") != classes or manifest.get("class_map_version") != mapping):
         raise ValueError("Exported class mapping is incompatible with the trainer")
     groups = {}
     expected_images, expected_labels, hashes = set(), set(), set()
@@ -373,9 +382,9 @@ def checked_dataset(path):
         if not label.resolve().is_relative_to(root) or sha256(label) != item["label_sha256"]:
             raise ValueError("Dataset label changed since export")
         expected_labels.add(label.resolve())
-        boxes = parse_yolo(label.read_text(encoding="utf-8"))
+        boxes = parse_yolo(label.read_text(encoding="utf-8"), classes)
         if reviewed_manifest and (item.get("annotation_set") != manifest.get("annotation_set")
-                                  or item.get("class_map_version") != CLASS_MAP
+                                  or item.get("class_map_version") != mapping
                                   or type(item.get("annotation_revision")) is not int
                                   or type(item.get("reviewed_empty")) is not bool
                                   or bool(boxes) == item["reviewed_empty"]):
@@ -401,7 +410,7 @@ def train_or_validate(args):
         root = dataset.parent
         rows = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["frames"]
         assignments = assign_games(rows, args.train_percent, args.split_seed)
-        folder = ROOT / "runs" / "splits"
+        folder = RUNS / "splits"
         folder.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(prefix="games-", dir=folder))
         config = json.loads(dataset.read_text(encoding="utf-8"))
@@ -413,16 +422,15 @@ def train_or_validate(args):
         # AMP's automatic check can fetch a reference model; force it off for this offline lab.
         result = model.train(data=str(config_path), epochs=args.epochs, imgsz=args.size, batch=args.batch,
             device=args.device, workers=0, amp=False, plots=False, cache=False, seed=0,
-            deterministic=True, project=str(ROOT / "runs" / "training"), name=args.name, exist_ok=False)
+            deterministic=True, project=str(RUNS / "training"), name=args.name, exist_ok=False)
     else:
-        if list(model.names.values()) != CLASSES:
-            raise ValueError("Validation requires a checkpoint trained with this lab's Catan classes")
-        if args.split == "test":
-            config = json.loads(dataset.read_text(encoding="utf-8"))
-            if "test" not in config:
-                raise ValueError("No independent test set in this dataset export")
+        config = json.loads(dataset.read_text(encoding="utf-8"))
+        if list(model.names.values()) != list(config["names"].values()):
+            raise ValueError("Validation requires a checkpoint trained with this dataset's classes")
+        if args.split == "test" and "test" not in config:
+            raise ValueError("No independent test set in this dataset export")
         result = model.val(data=str(config_path), split=args.split, imgsz=args.size, device=args.device,
-            batch=1, workers=0, plots=False, project=str(ROOT / "runs" / "validation"),
+            batch=1, workers=0, plots=False, project=str(RUNS / "validation"),
             name=args.name, exist_ok=False)
     report = {"created_at": now(), "mode": args.command, "weights": str(weights),
               "weights_sha256": sha256(weights), "dataset": str(dataset), "device": args.device,
@@ -460,10 +468,10 @@ def main(argv=None):
     p.add_argument("--db", type=Path, default=default_db())
     sub = p.add_subparsers(dest="command", required=True)
     bench = sub.add_parser("benchmark")
-    bench.add_argument("--config", type=Path, default=MODEL_ROOT / "experiment.json")
+    bench.add_argument("--config", type=Path, default=BENCHMARK_CONFIG)
     bench.add_argument("--split", choices=SPLITS, default="val")
     bench.add_argument("--image-limit", type=int, default=30)
-    bench.add_argument("--output", type=Path, default=ROOT / "runs" / "benchmark.json")
+    bench.add_argument("--output", type=Path, default=RUNS / "benchmark.json")
     bench.add_argument("--dry-run", action="store_true")
     bench.add_argument("--timeout", type=int, default=600)
     worker = sub.add_parser("_worker", help=argparse.SUPPRESS)
@@ -517,7 +525,7 @@ def main(argv=None):
         report = infer(args) if args.command == "infer" else train_or_validate(args)
         if args.command == "infer" and args.model:
             from contextlib import closing
-            from ..dataset.predictions import save_predictions
+            from ..labeling.predictions import save_predictions
 
             with closing(connect(args.db)) as db:
                 save_predictions(db, args.frame, args.model, report)

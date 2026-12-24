@@ -9,19 +9,19 @@ from shutil import rmtree
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
+from ..paths import VISION_ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 REPORT_VERSION = 1
 
 
 def pipeline_version():
-    files = list(ROOT.glob("*.py"))
-    files.extend((ROOT / "board").rglob("*.py"))
-    for package in ("frame", "reporting", "pipelines", "training"):
-        files.extend(path for path in (ROOT / package).glob("*.py") if not path.name.startswith("test_"))
+    files = list(VISION_ROOT.glob("*.py"))
+    files.extend((VISION_ROOT / "board").rglob("*.py"))
+    for package in ("reporting", "pipelines", "training"):
+        files.extend((VISION_ROOT / package).glob("*.py"))
     digest = sha256()
     for path in sorted(files):
-        digest.update(path.relative_to(ROOT).as_posix().encode())
+        digest.update(path.relative_to(VISION_ROOT).as_posix().encode())
         digest.update(sha256(path.read_bytes()).digest())
     return digest.hexdigest()[:16]
 

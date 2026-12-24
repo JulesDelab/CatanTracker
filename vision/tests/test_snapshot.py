@@ -2,7 +2,7 @@ import io
 import unittest
 
 from vision.board.geometry import board_grid
-from vision.frame.locator import locate_board, locate_regions, locate_tray
+from vision.pipelines.regions import locate_board, locate_regions, locate_tray
 
 try:
     from PIL import Image, ImageDraw

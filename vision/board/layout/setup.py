@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ...frame.locator import locate_board
+from ...pipelines.regions import locate_board
 from ...reporting.artifacts import REPORT_VERSION, input_hashes, pipeline_version, write_json
 from ..pixels import image_pixels
 from ..snapshot import projected_tile_width

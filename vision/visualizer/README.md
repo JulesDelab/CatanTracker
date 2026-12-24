@@ -8,7 +8,7 @@ Open [Images](http://127.0.0.1:8765/image) on the computer running Catan Vision.
 
 If the page won't load, start the local server. In an editor with Python run configurations, choose **Module**, enter `vision.visualizer`, select the project's `.venv` interpreter and set the working directory to the repository root. Choose **Run**, leave it running and open the address above. If a different port is configured, use the address shown by the server. See [developer setup](#developer-setup) for the terminal alternative.
 
-Use **Images** for a quick sequence and **Video Processing** for recordings. Open **Pipelines** to inspect recognition evidence. Only photos you explicitly add to **Dataset** become catalog examples.
+Use **Images** for a quick sequence and **Video Processing** for recordings. Open **Pipelines** to inspect recognition evidence. Add photos or copied frames to **Dataset** to review them for training.
 
 ## Image Processing
 
@@ -20,7 +20,7 @@ For angled photos, choose **Processing options → Photo Game · Relative colors
 
 Select a phase to revisit it. Choose another photo or use **Rerun photo** with the selected pipeline. Accepting a new Setup clears the opening and marks later readings for rerun. Select **Opening Complete** to rerun its previous photo, accept it, then rerun the play photos. Replacing only the opening also invalidates the play readings.
 
-**New sequence** or a server restart clears temporary inspections. To retain an example, choose **Copy to Dataset**, open or create a catalog, choose the physical game and select **Add this photo**. This copies the original and its applicable accepted references. **Close result** only hides the preview.
+**New sequence** or a server restart clears temporary inspections. To retain an example, choose **Copy to Dataset**, open or create a dataset, choose the physical game and select **Add this photo**. This copies the original and its applicable accepted references. **Close result** only hides the preview.
 
 ### Check board and tray framing
 
@@ -52,46 +52,58 @@ Results carry the recording hash, frame index, source offset, estimated time and
 
 ## Dataset
 
-Choose **Open catalog** for an existing catalog or **Create catalog** for a new one. Leave **Local catalog path** blank for the default. Under **Add board images**, choose **New game**, enter a game name and select one or more PNG or JPEG files from that physical game. Choose **Add images**. Use the existing game for later batches from the same table session. Include a clear pre-placement photo for location reviews. The first photo is selected for review. Each image may contain up to 16 megapixels and 20 MiB.
+Choose a **Saved dataset** from the dropdown and click **Open dataset**. The visualizer finds datasets in `vision/data/datasets/`. To start a new one, click **Create dataset**, give it a name and choose targets from the Catan dictionary. Pick a compatible format and any attributes, then narrow their allowed values as needed. **Create and open** saves the dataset under that name. For example, select **Settlements** and **Cities** to get bounding boxes or intersection crops. Enable **Player color** to record ownership. For a 6 versus 9 comparison, select **Number tokens**, switch to token crops and keep only those printed values.
 
-The folder shown below the picker contains numbered photos and [labels.csv](../dataset/README.md#board-photos-and-csv). Save reviews in the tab to update the CSV. If a spreadsheet has locked it, close the file and choose **Refresh CSV**. Repeating a batch skips exact duplicates in the same game. A failed batch keeps the photos already added.
+**Open dataset** restores the saved choices, class IDs and review history. To bring an existing dataset into the dropdown, close it, copy the [entire folder](../labeling/README.md#portable-datasets) into `vision/data/datasets/`, and reload the page.
+
+Under **Add board images**, choose **New game**, enter a game name and select one or more PNG or JPEG files from that physical game. Choose **Add images**. Use the existing game for later batches from the same table session. Include a clear pre-placement photo for location reviews. The first photo is selected for review. Each image may contain up to 16 megapixels and 20 MiB.
+
+Portable datasets keep numbered photos in `images/` and [labels.csv](../labeling/README.md#board-photos-and-csv) at the dataset root. Save reviews in the tab to update the CSV. If a spreadsheet has locked it, close the file and choose **Refresh CSV**. Repeating a batch skips exact duplicates in the same game. A failed batch keeps the photos already added.
 
 For video, **Copy frame to Dataset** carries over the recording and frame index. Expand **Add a recording frame** to choose or attach a registered recording. Register the physical game source first if needed, then copy the full frame or enter crop bounds.
 
-Select a clear empty board frame and **Preview as Board Setup**, then inspect and accept the grid. For automatic YOLO proposals, repeat with **Preview as Opening Complete** after all opening placements. Use **Reuse Image markers** for the same game or **Reuse Video markers** for the handed-off recording. Accepted references are stored for that catalog source.
+Select a clear empty board frame and **Preview as Board Setup**, then inspect and accept the grid. For piece suggestions, repeat with **Preview as Opening Complete** after all opening placements. Use **Reuse Image markers** for the same game or **Reuse Video markers** for the handed-off recording. The dataset saves accepted references for each source.
+
+**Generate proposals** supplies editable piece boxes. With only location assistance, assign a class to each box you keep. For intersection or edge crops, choose **Suggest piece labels** to get optional type or color hints. **Next suggestion** moves to another draft. Confirm or correct each reading before saving. Missing detections leave sites unreviewed. Use **Out of scope** for an excluded value, such as an 8 in the 6 versus 9 dataset. Only verified empty sites are negatives.
 
 ### Number tokens
 
-1. Choose **Number tokens · OCR & MobileNet** under **Annotation workflow**. Accept Board Setup for the source. Opening Complete is optional. Check that each ring is on its tile.
+1. Create a dataset with **Number tokens** and select token crops. Accept Board Setup for the source and check that each ring is on its tile.
 2. Click a ring or choose a tile ID. Inspect the enlarged crop and select the entire printed value. Use **No token** for the desert, **Occluded** for hidden values and **Unknown** for unreadable ones. These three labels stay out of training. **Next unreviewed** skips labeled sites.
 3. Approve **Image suitability**, enter a reviewer and choose **Save reviewed locations**. Token revisions are independent of robber labels on the same tile. Replacing Setup keeps the old reviews in history.
-4. Repeat on a different physical game. Include all ten values in training. [Export for Colab](#export-for-colab) once to train MobileNet and compare with templates and fixed OCR on those same validation sites.
+4. Repeat on a different physical game. Include all selected values in training. [Export for Colab](#export-for-colab) once to train MobileNet and compare with templates and fixed OCR on those same validation sites.
 
 ### Grid CNN
 
-1. Choose **Grid CNN · Board locations** under **Annotation workflow**. Board Setup alone is sufficient. Select a frame from the same source and check that the rings align. A failed alignment blocks labeling. Cropped images only show sites with a complete crop.
-2. Choose **Intersections**, **Edges** or **Tiles**. Click a ring or select a location ID to inspect the magnified crop. Edges rotate to horizontal. Label the center location, even if the crop includes a neighboring piece. Enter the piece color if known.
+1. Create a dataset with intersection, edge or tile crops. Accept Board Setup and select a frame from the same source. Check that the rings align. Cropped images show sites with a complete crop.
+2. Click a ring or select a location ID to inspect the magnified crop. Edges rotate to horizontal. Label the center location, even if the crop includes a neighboring piece. Enter the piece color if enabled and known.
 3. Use **Empty** or **No robber** only for verified negatives. **Unknown** and **Occluded** record uncertainty. **Clear label** returns a site to unreviewed. **Next unreviewed** advances within the selected location type.
 4. Approve **Image suitability**, enter a reviewer and choose **Save reviewed locations**. Partial reviews are supported. A replacement Board Setup starts a separate review for that source. Earlier labels remain in history and are excluded from current exports.
-5. Under **Export dataset**, name a new version and choose **Export selected model**. The [grid export](../dataset/README.md#grid-cnn-export) requires usable crops from independent training and validation games. To compare readers, use the same reviewed frames and splits for both workflows. Switching to YOLO keeps its boxes separate from the grid labels.
+5. Under **Export dataset**, name a new version and choose **Export dataset**. The [grid export](../labeling/README.md#grid-cnn-export) requires usable crops from independent training and validation games.
 
 ### YOLO
 
-Select a frame and model, then **Generate proposals**. Recognition supplies draft road and supported building boxes based on current-frame evidence. Select a pending box to accept, change class, drag or resize it with a corner handle, or reject it. Draw missing boxes manually, approve image suitability and save a reviewed revision. The revision links back to its original proposals and counts accepted, corrected, rejected, and manual boxes. You can still draw or import YOLO boxes directly, view checkpoint suggestions, and mark a genuine negative as **Reviewed empty**. Export a named version after reviewing independent training and validation games. Use **Import external edit** for an edited workspace file or **Import as new revision** for a revision from another annotation set. Check the [box classes](../dataset/ANNOTATION.md) before saving.
+Create a dataset with bounding boxes and select a frame. If you enabled assistance, choose **Generate proposals** to draft supported road and building boxes. Select a pending box to accept, change class, drag or resize it with a corner handle, or reject it. Draw missing boxes manually, approve image suitability and save a reviewed revision. The revision links to the original proposals and counts accepted, corrected, rejected and manual boxes. Mark a genuine negative as **Reviewed empty**. Export a named version after reviewing independent training and validation games.
 
 ### Export for Colab
 
-Under **Export dataset**, choose **Percentage of games** and set **Train (%)** and **Split seed**. An 80% split with five eligible games assigns four to training and one to validation. Keep the same seed and reviewed games for comparisons. **Keep catalog assignments** preserves existing train and validation groups. Test games always stay separate. You can change the percentage and seed in the generated notebook before training without relabeling or exporting again.
+Under **Export dataset**, choose **Percentage of games** and set **Train (%)** and **Split seed**. An 80% split with five eligible games assigns four to training and one to validation. Keep the same seed and reviewed games for comparisons. **Keep game assignments** uses the saved train and validation groups. Test games always stay separate. You can change the percentage and seed in the generated notebook before training.
 
-Open **Export dataset**, enter a new version, leave **Prepare Google Colab notebook and ZIP** selected and choose **Export selected model**. Repeat for each workflow. The result shows both local paths and any missing crop classes. A skipped head needs more approved examples and a new export. No data is uploaded automatically. The YOLO ZIP includes the reviewed images, which may show the surrounding table. Check the export before sharing it with Colab.
+Open **Export dataset**, enter a new version, leave **Prepare Google Colab notebook and ZIP** selected and submit the export. The result shows both local paths and any missing crop classes. A skipped head needs more approved examples and a new export. The YOLO ZIP includes the reviewed images, which may show the surrounding table. Check the export before sharing it with Colab.
 
 Follow the [training guide](../training/README.md#google-colab) to run each notebook and save its checkpoint. The local visualizer continues using its existing readers during these experiments.
 
 ## Step 1 verification
 
-Use the [vision test command](../pipelines/README.md#developer-verification) from the repository root. For a browser check, process Setup, opening and two play photos. Inspect each phase in Pipelines. Replace Setup, verify that In Play is unavailable, then rerun the opening and both play photos without uploading them again. Confirm the order and unknown capture times. Copy an example to a test catalog, start a new sequence and check that the copied example still aligns.
+Use the [vision test command](../pipelines/README.md#developer-verification) from the repository root. For a browser check, process Setup, opening and two play photos. Inspect each phase in Pipelines. Replace Setup, verify that In Play is unavailable, then rerun the opening and both play photos. Confirm the order and unknown capture times. Copy an example to a test dataset, start a new sequence and check that the copied example still aligns.
 
-When adding a reader, update the phase mapping, thumbnails and detailed previews in [trace.js](static/trace.js). Use the saved run's options and evidence so duplicated pipelines and older runs remain inspectable.
+When adding a reader, update the phase mapping, thumbnails and detailed previews in [trace.js](web/pipelines/trace.js). Use the saved run's options and evidence so duplicated pipelines and older runs remain inspectable.
+
+## Step 2 verification
+
+Run `python -m unittest vision.tests.test_portable_dataset` from the repository root. It exercises the running HTTP server with generated boards, including a copied folder in a fresh workspace after extending and reordering the picker dictionary. It checks class IDs, split isolation, saved proposal evidence, reviewed copies, excluded sites, token subsets and versioned exports.
+
+In the browser, create a settlements and cities folder and try each format in a separate folder. Check that boxes have only those two classes. With type suggestions off, each proposed box needs a manual class. With intersection crops, check for 54 locations on a full board and no road or token controls. Save a revision, copy the whole folder and open the copy to inspect its original suggestions and game assignments.
 
 ## Developer setup
 
@@ -101,6 +113,6 @@ The server uses the root environment with Pillow, NumPy and OpenCV including SIF
 & .\.venv\Scripts\python.exe -B -m vision.visualizer
 ```
 
-The server listens on loopback. The default workspace `vision/runs/visualizer/` stores saved video and comparison results, Dataset references and filter settings. Active Images runs use a separate temporary directory. Startup options `--workspace`, `--catalog`, `--definitions` and `--port` change paths or port.
+The server listens on loopback. Saved video and comparison results go in `vision/data/runs/visualizer/`. The default workspace keeps filter uploads under `vision/data/images/`, presets under `vision/data/settings/filters/`, and active Images runs under `vision/data/tmp/`. Dataset folders hold their adopted references. Startup options `--workspace`, `--definitions` and `--port` change paths or port.
 
-The server discovers trusted local YOLO weights under `vision/models/*/weights/*.pt` at startup. Use `--weights` for another local detector path. A compatible runtime is required. Use `--number-templates` to supply a custom digit bank. See [template support and missing controls](../PLAN.md#visualizer-gaps) for how the number and building readers differ.
+The server discovers trusted local YOLO weights under `vision/data/models/*/weights/*.pt` at startup. Use `--weights` for another local detector path. A compatible runtime is required. Use `--number-templates` to supply a custom digit bank. See [template support and missing controls](../PLAN.md#visualizer-gaps) for how the number and building readers differ.

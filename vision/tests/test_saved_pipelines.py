@@ -16,20 +16,32 @@ from unittest.mock import Mock, patch
 
 from vision.board.registration import MATCHES_PER_REGION, fit_matches
 from vision.board.snapshot import piece_snapshot
-from vision.dataset.catalog import CLASSES, add_media, add_source, connect
-from vision.dataset.piece_proposals import piece_boxes
-from vision.frame.video import Recording, register_frame
-from vision.frame.zones import detect
-from vision.pipelines.runner import DEFINITIONS, load_definition, run_frame, save_definition
+from vision.labeling.catalog import CLASSES, connect
+from vision.labeling.piece_proposals import piece_boxes
+from vision.recordings import Recording
+from vision.pipelines.zones import detect
+from vision.pipelines.runner import DEFINITIONS, definitions, load_definition, run_frame, save_definition
 from vision.reporting.http import preview_result
 from vision.training.runtime import infer
 from vision.tests.board_sample import BoardSample, COLORS, PLACEMENTS, encode
 from vision.visualizer.studio import Studio
-from vision.visualizer.dataset_proposals import input_frame
+from vision.visualizer.routes.dataset_proposals import input_frame
+from vision.visualizer.routes.datasets import dataset_post
 
 
 @unittest.skipUnless(find_spec("PIL") and find_spec("numpy"), "Pillow and NumPy are required")
 class SavedPipelineTests(unittest.TestCase):
+    def test_local_pipeline_versions_keep_bundled_definitions_intact(self):
+        with TemporaryDirectory() as folder, patch("vision.pipelines.runner.CUSTOM_DEFINITIONS", Path(folder)):
+            bundled = load_definition("standalone-photo@2")
+            saved = save_definition(DEFINITIONS, "standalone-photo@2", "standalone-photo",
+                                    "Saved layout", {"preset": "layout"})
+            self.assertEqual(saved["version"], 3)
+            self.assertTrue((Path(folder) / "standalone-photo" / "v3.json").is_file())
+            self.assertEqual(load_definition("standalone-photo@2"), bundled)
+            self.assertEqual(load_definition("standalone-photo"), saved)
+            self.assertIn(saved, definitions())
+
     def test_diagnostics_do_not_change_recognition(self):
         image = encode(BoardSample().image)
         for approach in ("standalone-photo@2", "automatic-snapshot@1", "photo-game@2"):
@@ -212,15 +224,26 @@ class VideoPipelineTests(unittest.TestCase):
                 studio.accept(image["summary"]["id"])
                 self.assertEqual(image["result"]["hex_layout"], marked["result"]["hex_layout"])
 
-            with closing(connect(root / "catalog.sqlite3")) as db:
-                add_source(db, "recording", "recording", "train", "local", str(path), "Test", "generated", "tests")
-                media_id = add_media(db, "recording", path, 20)
-                media = db.execute("SELECT * FROM media WHERE id=?", (media_id,)).fetchone()
-                crop = [100, 100, 500, 500]
-                frame_id = register_frame(db, media, decoded[2], root / "frames", crop)
+            server = SimpleNamespace(studio=studio, open_datasets={}, datasets_root=root.resolve() / "datasets")
+            folder = server.datasets_root / "pieces"
+            opened = dataset_post(server, "/folder", {"name": folder.name, "create": True,
+                                  "selection": {"task": "boxes", "targets": ["settlement", "road"]}})
+            args = {"catalog": opened["id"]}
+            dataset_post(server, "/source", dict(args, id="recording", group="recording", split="train",
+                         locator=str(path), title="Test", provenance="generated", reuse_notes="tests"))
+            media_id = dataset_post(server, "/recording", dict(args, source="recording", recording=recording))["media"]
+            crop = [100, 100, 500, 500]
+            frame_id = dataset_post(server, "/frame", dict(args, media=media_id, index=2, crop=crop))["frame"]
+            with closing(connect(folder / "history" / "catalog.sqlite3")) as db:
                 row = db.execute("SELECT * FROM frames WHERE id=?", (frame_id,)).fetchone()
                 full, bounds, timing = input_frame(db, row)
-                self.assertEqual((full, bounds, timing), (decoded[2].image, crop, decoded[2].metadata()))
+                self.assertEqual((full, bounds), (decoded[2].image, crop))
+                expected_timing = decoded[2].metadata()
+                self.assertEqual(timing, {
+                    **{key: expected_timing[key] for key in ("index", "recording_sha256", "image_sha256",
+                                                            "source_offset", "source_seconds", "time_basis")},
+                    "size": list(decoded[2].size),
+                })
                 run = run_frame("photo-game@2", full, context=studio.image_game)
                 whole = {box["id"]: box for box in piece_boxes(run, [0, 0, *decoded[2].size], CLASSES)}
                 cropped = piece_boxes(run, bounds, CLASSES)

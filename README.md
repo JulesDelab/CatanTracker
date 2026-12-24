@@ -1,8 +1,8 @@
 # Catan Tracker
 
-This plan coordinates the four workstreams, their handoffs, and the first tabletop trial. See [AGENTS.md](AGENTS.md) for workspace instructions.
+This plan coordinates the four workstreams, their handoffs, and the first tabletop trial. See the [repository layout](docs/architecture.md) and [workspace instructions](AGENTS.md).
 
-**Current work** — Use the [vision visualizer](vision/README.md) to check board photos and replay recordings against a shared Setup grid. Follow the [fresh recording checklist](vision/PLAN.md#fresh-recording-acceptance) before integrating the readers with live capture. The [vision plan](vision/PLAN.md) covers model comparisons, dice recognition and acceptance criteria.
+**Current work** — Use the [vision visualizer](vision/README.md) to check board photos and replay recordings against a shared Setup grid. Its inputs and outputs live in [Vision data](vision/data/README.md). Follow the [fresh recording checklist](vision/PLAN.md#fresh-recording-acceptance) before integrating the readers with live capture. The [vision plan](vision/PLAN.md) covers model comparisons, dice recognition and acceptance criteria.
 
 ## Purpose and interaction requirement
 

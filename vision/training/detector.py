@@ -7,7 +7,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-from ..frame.zones import detect
+from ..pipelines.zones import detect
 
 
 def run_worker(image, zones, weights, *, device="cpu", size=640, confidence=0.25):

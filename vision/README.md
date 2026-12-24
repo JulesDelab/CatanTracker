@@ -25,9 +25,16 @@ The game reader fits a grid to Setup and gives each tile, edge and intersection 
 - The visualizer inspects saved media. It can locate a tray, but it does not read settled dice, count throws or run a live game.
 - Dataset exports training examples. Training runs separately, and the visualizer does not run trained grid CNNs or score them against YOLO.
 
+## Repository layout
+
+- `images.py` and `recordings.py` handle media input. `pipelines/regions.py` locates the board and tray.
+- `board/` and `pipelines/` implement recognition. `labeling/` and `training/` handle review and model evaluation.
+- `visualizer/` contains the local server, HTTP routes, and browser UI. The [data directory](data/README.md) holds its inputs, saved settings, and outputs.
+- `tests/` contains the vision checks and reference fixtures.
+
 ## Guides
 
 - [Visualizer walkthrough](visualizer/README.md) and [saved pipelines](pipelines/README.md)
-- [Numbered photos and CSV](dataset/README.md#board-photos-and-csv), [YOLO labels](dataset/ANNOTATION.md), [model files](models/README.md) and [training](training/README.md)
-- [Screenshot log and naming](fixtures/README.md) and [archived 2025 review](archive/championship-2025/PROTOTYPE_REPORT.md)
+- [Numbered photos and CSV](labeling/README.md#board-photos-and-csv), [YOLO labels](labeling/ANNOTATION.md), [model files](data/models/README.md) and [training](training/README.md)
+- [Screenshot log and naming](data/images/README.md) and [2025 prototype review](tests/fixtures/championship-2025/PROTOTYPE_REPORT.md)
 - [Implementation plan and evaluation](PLAN.md)

@@ -14,10 +14,9 @@ from urllib.parse import urlencode
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from vision.visualizer.__main__ import VisualizerServer
+from vision.visualizer.server import VisualizerServer
 from vision.pipelines.photo import inspect
-from vision.dataset.catalog import add_frame, add_source, connect
-from vision.dataset.annotations import parse_yolo
+from vision.labeling.annotations import parse_yolo
 from vision.pipelines.runner import run_frame
 from vision.tests.board_sample import BoardSample, encode
 
@@ -56,7 +55,8 @@ class VisualizerHttpTests(unittest.TestCase):
         pipeline = "photo-game-relative@1"
         with TemporaryDirectory(prefix="catan-images-test-") as directory:
             root = Path(directory)
-            config = dict(workspace=root / "runs", catalog=root / "catalog.sqlite3")
+            config = dict(workspace=root / "runs", datasets_root=root / "datasets")
+            folder = {"name": "pieces"}
             with running_server(**config) as (_, request):
                 def inspect_photo(phase, photo, name):
                     query = urlencode(dict(phase=phase, pipeline=pipeline, name=name))
@@ -102,7 +102,8 @@ class VisualizerHttpTests(unittest.TestCase):
                 self.assertTrue(all(not item["stale"] and item["opening"] == alternate for item in reruns))
                 self.assertEqual(last["summary"]["id"], reruns[-1]["id"])
 
-                catalog = request("/api/dataset/open", {"create": True})["id"]
+                catalog = request("/api/dataset/folder", {**folder, "create": True,
+                                  "selection": {"task": "boxes", "targets": ["settlement"]}})["id"]
                 imported = request("/api/dataset/from-image", {"id": last["summary"]["id"],
                                                                "game": "test", "catalog": catalog})
                 self.assertEqual(batch("reset", players=4)["attempts"], [])
@@ -110,7 +111,7 @@ class VisualizerHttpTests(unittest.TestCase):
                     request(last["image_url"], raw=True)
 
             with running_server(**config) as (server, request):
-                opened = request("/api/dataset/open", {})
+                opened = request("/api/dataset/folder", folder)
                 refs = opened["contents"]["calibrations"]["test"]
                 self.assertEqual(refs, {"setup_run": setup_id, "start_run": alternate})
                 self.assertIsNotNone(server.studio.saved_game(setup_id, alternate).palette)
@@ -119,7 +120,6 @@ class VisualizerHttpTests(unittest.TestCase):
                 self.assertEqual(request("/api/studio?workflow=image")["attempts"], [])
 
     def test_dataset_proposal_review_and_foreground_comparison(self):
-        from contextlib import closing
         from PIL import Image
         from vision.tests.board_sample import PLACEMENTS
 
@@ -129,16 +129,14 @@ class VisualizerHttpTests(unittest.TestCase):
         sample.robber(gameplay, "T11")
         with TemporaryDirectory(prefix="catan-proposals-") as directory:
             root = Path(directory)
-            catalog_path = root / "catalog.sqlite3"
-            with closing(connect(catalog_path)) as db:
-                add_source(db, "sample", "sample", "train", "local", "sample", "Sample", "generated", "tests")
+            with running_server(workspace=root / "runs", datasets_root=root / "datasets") as (_, request):
+                catalog = request("/api/dataset/folder", {"name": "pieces", "create": True,
+                                  "selection": {"task": "boxes", "targets": ["die", "settlement", "city", "road"],
+                                                "suggest": ["location", "type"]}})["id"]
                 frames = []
                 for i, photo in enumerate([sample.image, opening, gameplay, Image.new("RGB", sample.image.size)]):
-                    path = root / f"{i}.png"
-                    path.write_bytes(encode(photo))
-                    frames.append(add_frame(db, "sample", path, width=photo.width, height=photo.height))
-            with running_server(catalog=catalog_path, workspace=root / "runs") as (_, request):
-                catalog = request("/api/dataset/open", {})["id"]
+                    query = urlencode({"catalog": catalog, **({"game": "sample"} if i == 0 else {"source": "sample"})})
+                    frames.append(request("/api/dataset/upload?" + query, encode(photo))["frame"])
                 protocol = {"catalog": catalog, "model": "yolo26n", "pipeline": "photo-game@2", "players": 4}
                 markers = []
                 for frame, phase in zip(frames, ("setup", "start")):
@@ -159,7 +157,7 @@ class VisualizerHttpTests(unittest.TestCase):
                 self.assertEqual(request(evidence["registration_setup"], raw=True), encode(sample.image))
                 for key in ("registration_warp", "registration_current", "foreground", "occlusion"):
                     self.assertTrue(request(evidence[key], raw=True).startswith(b"\x89PNG"))
-                first, second, third = batch["boxes"][:3]
+                first, second, *rejected_boxes = batch["boxes"]
                 corrected = [*second["yolo"]]
                 corrected[1] += .001
                 corrected[0] = 2
@@ -167,7 +165,7 @@ class VisualizerHttpTests(unittest.TestCase):
                 request("/api/dataset/suitability", {**body, "decision": "approved"})
                 submission = {**body, "text": lines, "reviewer": "Reviewer",
                               "proposal_review": {"id": batch["id"], "links": [first["id"], second["id"], None],
-                                                  "rejected": [third["id"]]}}
+                                                  "rejected": [box["id"] for box in rejected_boxes]}}
                 saved = request("/api/dataset/labels", submission)
                 self.assertEqual(request("/api/dataset/labels", submission), saved)
                 query = urlencode({key: body[key] for key in ("catalog", "frame", "model")})
@@ -176,7 +174,8 @@ class VisualizerHttpTests(unittest.TestCase):
                 self.assertEqual(parse_yolo(revision["yolo_text"])[1][0], 2)
                 self.assertEqual(reopened["proposal"], batch)
                 self.assertEqual(revision["proposal_review"]["proposals"],
-                                 {first["id"]: "accepted", second["id"]: "corrected", third["id"]: "rejected"})
+                                 {first["id"]: "accepted", second["id"]: "corrected",
+                                  **{box["id"]: "rejected" for box in rejected_boxes}})
                 self.assertEqual(revision["proposal_review"]["manual_boxes"], 1)
                 rejected = request("/api/dataset/propose", {**body, "frame": frames[3]})
                 failed = request("/api/studio/result?id=" + rejected["result"])["display"]
@@ -227,25 +226,44 @@ class VisualizerHttpTests(unittest.TestCase):
     def test_pages_and_pipeline_metadata_do_not_open_storage(self):
         with TemporaryDirectory(prefix="catan-http-") as directory:
             root = Path(directory)
-            db = root / "dataset.sqlite3"
-            with running_server(catalog=db, workspace=root / "results") as (server, request):
+            datasets = root / "datasets"
+            folder = {"name": "Table 2"}
+            with running_server(workspace=root / "results", datasets_root=datasets) as (server, request):
                 with patch.object(server.studio, "state", side_effect=AssertionError("attempts scanned")):
                     for page in ("image", "video", "algorithms", "dataset"):
                         self.assertIn(f'data-page="{page}"'.encode(), request("/" + page, raw=True))
                     self.assertIn("items", request("/api/studio/pipelines"))
                     self.assertEqual(request("/api/studio/batch"), {"batch": server.studio.batch_id, "players": 4,
                                                                     "setup": None, "opening": None})
-                self.assertFalse(db.exists())
+                self.assertEqual(list(root.iterdir()), [])
+                self.assertEqual(request("/api/dataset/folders"), {"root": str(datasets.resolve()), "names": []})
                 with self.assertRaises(HTTPError) as failure:
                     request("/api/dataset")
                 self.assertEqual(failure.exception.code, 400)
-                self.assertFalse(db.exists())
-                with self.assertRaises(HTTPError):
-                    request("/api/dataset/open", {"create": False})
-                self.assertFalse(db.exists())
-                created = request("/api/dataset/open", {"create": True})
+                with self.assertRaises(HTTPError) as failure:
+                    request("/api/dataset/open", {"path": str(root / "old.sqlite3"), "create": True})
+                self.assertEqual(failure.exception.code, 404)
+                with self.assertRaises(HTTPError) as failure:
+                    request("/api/dataset/folder", folder)
+                self.assertEqual(failure.exception.code, 400)
+                self.assertEqual(list(root.iterdir()), [])
+                setup = {"create": True, "selection": {"task": "boxes", "targets": ["settlement"]}}
+                for invalid in ({"name": "../outside"}, {"name": "sub/folder"}, {"name": "CON"},
+                                {"name": str(root / "outside")}, {"path": str(root / "outside")}):
+                    with self.assertRaises(HTTPError) as failure:
+                        request("/api/dataset/folder", {**invalid, **setup})
+                    self.assertEqual(failure.exception.code, 400)
+                self.assertEqual(list(root.iterdir()), [])
+                created = request("/api/dataset/folder", {**folder, **setup})
                 self.assertEqual(created["contents"]["frames"], [])
-                opened = request("/api/dataset/open", {"create": False})
+                self.assertEqual(created["path"], str(datasets.resolve() / folder["name"]))
+                with self.assertRaises(HTTPError) as failure:
+                    request("/api/dataset/folder", {**folder, **setup})
+                self.assertEqual(failure.exception.code, 400)
+                request("/api/dataset/folder", {"name": "Alpha", **setup})
+                (datasets / "Other files").mkdir()
+                self.assertEqual(request("/api/dataset/folders")["names"], ["Alpha", "Table 2"])
+                opened = request("/api/dataset/folder", folder)
                 self.assertEqual(request("/api/dataset?catalog=" + opened["id"]), created["contents"])
 
     def test_historical_result_keeps_saved_schema_and_evidence(self):

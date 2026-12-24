@@ -2,6 +2,8 @@
 
 Choose **Processing options → Pipeline** in [Images](../visualizer/README.md#image-processing) for game photos. Manual video inspections also support the standalone and snapshot readers. Use [Pipelines](../visualizer/README.md#pipelines) to inspect a run or save a new version. Use an explicit ID and version for repeatable runs. The definition declares the reader, stages, supported options, required inputs and optional checkpoint. The runner returns recognition, optional raw diagnostic masks, the resulting context, provenance, processing latency and any issue.
 
+The default library combines [bundled definitions](../data/defaults/pipelines/) with versions saved under `vision/data/settings/pipelines/`. The visualizer writes new versions to the settings directory. Use `--definitions` to work with a dedicated library.
+
 | Definition | Behavior |
 | --- | --- |
 | `standalone-photo@2` | Inspect one photo and report terrain, optional numbers and tentative pieces on its own grid |
@@ -49,4 +51,4 @@ Run the full vision suite from the repository root after changing a reader, pipe
 & .\.venv\Scripts\python.exe -B -m unittest discover -s vision/tests -t . -v
 ```
 
-The [frame reader](../frame/snapshot.py) and [Setup utility](../board/layout/setup.py) support [additional developer options](../PLAN.md#visualizer-gaps). Keep their shared recognition functions in sync with the visualizer.
+The [snapshot CLI](snapshot_cli.py) and [Setup utility](../board/layout/setup.py) support [additional developer options](../PLAN.md#visualizer-gaps). Keep their shared recognition functions in sync with the visualizer.

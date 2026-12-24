@@ -12,8 +12,8 @@ import numpy as np
 from ...board.layout.terrain import read_hex_layout
 from ...board.registration import prepare_reference, register_board
 from ...board.snapshot import projected_tile_width
-from ...frame.locator import locate_board
-from ...frame.images import image_size
+from ...pipelines.regions import locate_board
+from ...images import image_size
 
 
 @dataclass(eq=False, frozen=True)

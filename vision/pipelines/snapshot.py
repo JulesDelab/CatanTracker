@@ -1,7 +1,7 @@
 """Headless snapshot readers shared by saved approaches and the legacy CLI."""
 from ..board.snapshot import read_automatic_board
-from ..frame.locator import locate_board, locate_regions, locate_tray
-from ..frame.zones import check_zones
+from .regions import locate_board, locate_regions, locate_tray
+from .zones import check_zones
 from ..training.detector import detect_in_worker
 
 

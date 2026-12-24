@@ -4,9 +4,9 @@ from ..board.geometry import CORNER_OFFSETS, board_grid
 from ..board.layout.tokens import read_tile_number
 from ..board.pixels import image_pixels
 from ..board.snapshot import projected_tile_width, read_automatic_board, read_reference_board
-from ..frame.images import image_size
-from ..frame.locator import locate_board, locate_regions, locate_tray
-from ..frame.zones import check_zones
+from ..images import image_size
+from .regions import locate_board, locate_regions, locate_tray
+from .zones import check_zones
 from ..reporting.http import png_url
 
 

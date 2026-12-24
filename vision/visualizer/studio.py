@@ -6,12 +6,11 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
-from shutil import copytree
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from ..frame.images import image_size
-from ..frame.video import Recording, TIME_BASIS, VIDEO_SUFFIXES
+from ..images import image_size
+from ..recordings import Recording, TIME_BASIS, VIDEO_SUFFIXES
 from ..pipelines.game import STILL_TIME, Game, SetupReference, observe_board
 from ..pipelines.runner import definitions, is_executable, load_definition, require_executable, run_frame
 from ..pipelines.photo import board_map_geometry
@@ -19,7 +18,6 @@ from ..reporting.artifacts import atomic_write, write_json
 from .replay import VideoReplay
 
 
-VISION = Path(__file__).resolve().parents[1]
 PHASES = {"setup", "start", "gameplay", "standalone"}
 
 
@@ -70,10 +68,14 @@ class VideoGame:
 
 
 class Studio:
-    def __init__(self, folder, definitions_root):
+    def __init__(self, folder, definitions_root, *, filter_inputs=None, filter_settings=None, scratch=None):
         self.folder = Path(folder)
+        self.filter_inputs = filter_inputs or self.folder / "filter-inputs"
+        self.filter_settings = filter_settings or self.folder / "filter-settings"
+        self.scratch = scratch or self.folder / "tmp"
         self.definitions_root = definitions_root
         self.recordings = {}
+        self.dataset_folders = set()
         self.video_games = {}
         self.video_replays = {}
         self.image_workspace = None
@@ -99,7 +101,7 @@ class Studio:
     def root_for(self, run_id):
         valid_id(run_id)
         workspace = self.image_workspace
-        folders = [self.folder / "results", self.folder / "dataset-references"]
+        folders = [self.folder / "results", *self.dataset_folders]
         if workspace:
             folders.insert(0, Path(workspace.name))
         for folder in folders:
@@ -107,14 +109,6 @@ class Studio:
             if (root / "result.json").is_file():
                 return root
         raise ValueError("This result is unavailable.")
-
-    def keep_image_references(self, setup, opening):
-        """Retain only the markers explicitly adopted by a catalog, with stable evidence URLs."""
-        for marker in (setup, opening):
-            if marker:
-                target = self.folder / "dataset-references" / valid_id(marker)
-                if not (target / "result.json").is_file():
-                    copytree(self.root_for(marker), target, dirs_exist_ok=True)
 
     def result(self, run_id):
         return json.loads((self.root_for(run_id) / "result.json").read_text(encoding="utf-8"))
@@ -265,7 +259,8 @@ class Studio:
         batch = self.batch_id if workflow == "image" and phase != "standalone" else None
         if batch:
             if self.image_workspace is None:
-                self.image_workspace = TemporaryDirectory(prefix="catan-images-")
+                self.scratch.mkdir(parents=True, exist_ok=True)
+                self.image_workspace = TemporaryDirectory(prefix="catan-images-", dir=self.scratch.resolve())
             root = Path(self.image_workspace.name) / run_id
         else:
             root = self.folder / "results" / run_id

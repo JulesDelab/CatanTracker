@@ -8,7 +8,7 @@ The visualizer is a development tool for checking what the camera can see and pr
 | Gameplay | No live input yet | Watch a camera feed and the reconstructed board together while the tab is open |
 | Video | Inspect frames, copy a frame to Dataset and run automatic replay with a board map | Run a recording like Gameplay, then scrub through the reconstructed game |
 | Pipelines | Inspect steps by phase, edit options and save versions | Maintain previews alongside each supported reader |
-| Datasets | Review boxes, grid sites or numbers in a catalog and export training data | Open a dataset folder and get the right editor, allowed values and detection assistance |
+| Datasets | Create or open a portable Catan dataset, review boxes or crops and export training data | Restore the editor, allowed values and detection assistance from the folder |
 
 ## Images
 
@@ -31,7 +31,7 @@ Build the timeline from processed observations, including samples between UI ref
 
 ## Pipelines
 
-Maintain the [stage and preview mapping](static/trace.js) for each supported pipeline and phase. Update it alongside each new pipeline. The library reads saved definitions and the inspector uses the selected run's reader, phase, options and evidence.
+Maintain the [stage and preview mapping](web/pipelines/trace.js) for each supported pipeline and phase. Update it alongside each new pipeline. The library reads saved definitions and the inspector uses the selected run's reader, phase, options and evidence.
 
 Show each step's inputs, output and reason for skipping or rejecting it when available. For example, a relative-color Setup should show rectification and terrain grouping. An In Play frame should show alignment to Setup, visibility and piece readings. Keep parameter editing, duplication and versioning. Allow steps to be toggled only where the runner supports it. Automatic preview discovery and arbitrary step insertion, removal or reordering can wait.
 
@@ -63,11 +63,11 @@ Generate the dataset's label mapping from the selection. **Open dataset** restor
 | `labels.csv` | Image and game IDs, review status and task-specific fields such as normalized boxes or board location IDs |
 | `history/` | Review revisions, original proposals and alignment references needed to reopen the dataset independently |
 
-Today SQLite owns review history and the photo CSV is generated. Start by opening and exporting this folder format through the existing catalog. Preserve game grouping, references, proposal provenance and review revisions when moving a dataset. A copied folder should reopen without the original visualizer workspace. Keep model training and the existing versioned trainer exports separate from labeling.
+The Dataset page opens datasets from a dropdown backed by `vision/data/datasets/` and creates new folders there by name. SQLite stores review history inside the folder, and the photo CSV is generated from that history. A copied folder carries game grouping, references, proposal provenance and review revisions with it. Keep model training and versioned trainer exports separate from labeling.
 
 ### Detection assistance for pieces
 
-Reuse the [piece detector's box proposals](../dataset/piece_proposals.py) and [grid projection](dataset_routes.py). Today **Generate proposals** uses Board Setup and Opening Complete to suggest roads and supported buildings. Grid review already locates intersections, edges and tiles from Setup. Make the amount of help depend on the dataset.
+Reuse the [piece detector's box proposals](../labeling/piece_proposals.py) and [grid projection](routes/datasets.py). Today **Generate proposals** uses Board Setup and Opening Complete to suggest roads and supported buildings. Grid review already locates intersections, edges and tiles from Setup. Make the amount of help depend on the dataset.
 
 | Training task | What the helper proposes | What the reviewer decides |
 | --- | --- | --- |
@@ -82,15 +82,15 @@ Choosing settlements and cities with intersection crops generates settings like 
 {
   "dictionary_version": 1,
   "targets": ["settlement", "city"],
-  "attributes": [],
+  "attributes": {},
   "task": "intersection",
   "labels": { "empty": 0, "settlement": 1, "city": 2 },
-  "review_states": ["unknown", "occluded"],
+  "review_states": ["unknown", "occluded", "out_of_scope"],
   "suggest": ["location", "type"]
 }
 ```
 
-Use the dictionary for editor choices, validation and export IDs. Each dataset owns its mapping. Keep the [existing YOLO class order](../dataset/ANNOTATION.md) for its current exports. With only `location` enabled, center the crop and leave the class blank. With `type` enabled, suggest a class only when the current frame supports an allowed value. A known building at V12 with unclear type still gives the reviewer a useful crop.
+Use the dictionary for editor choices, validation and export IDs. Each dataset owns its mapping. Keep the [existing YOLO class order](../labeling/ANNOTATION.md) for its current exports. With only `location` enabled, center the crop and leave the class blank. With `type` enabled, suggest a class only when the current frame supports an allowed value. A known building at V12 with unclear type still gives the reviewer a useful crop.
 
 Keep suggestions editable and separate from reviewed labels. Never infer an empty site from a missing detection. Keep unknown, occluded and unreviewed examples out of supervised training. Number review remains independent of piece suggestions.
 
@@ -99,7 +99,7 @@ Keep suggestions editable and separate from reviewed labels. Never infer an empt
 | Order | Deliverable | How to verify it |
 | --- | --- | --- |
 | 1 · Implemented | Simplify Images and map pipeline previews by hand | Run Setup, opening and two play photos. Inspect the right stages for each phase, replace Setup and rerun without restoring a session. See [verification](README.md#step-1-verification). |
-| 2 | Add the shared Catan picker and dataset folder, starting with piece boxes and intersections | Select just settlements and cities. Check that unrelated labels and suggestions stay hidden. Reopen a copied folder after extending the dictionary and verify unchanged class IDs and game splits. |
+| 2 · Implemented | Add the shared Catan picker and dataset folder, starting with piece boxes and intersections | Select just settlements and cities. Check that unrelated labels and suggestions stay hidden. Reopen a copied folder after extending the dictionary and verify unchanged class IDs and game splits. See [verification](README.md#step-2-verification). |
 | 3 | Add virtual board playback to Video | Run a clip at both speeds. Seek across an occlusion and a change. Check identical board states at matching source times with no future readings shown. |
 | 4 | Connect Gameplay to the same view and recognition path | Check a staged camera sequence against the [physical recording checklist](../PLAN.md#fresh-recording-acceptance). Verify automatic updates and camera release on exit. |
 
