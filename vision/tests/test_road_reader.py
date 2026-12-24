@@ -1,7 +1,7 @@
 from importlib.util import find_spec
 import unittest
 
-from vision.board.pieces.reader import legacy_piece_masks
+from vision.board.pieces.reader import single_photo_piece_masks
 from vision.board.pieces.roads import connected_colors, recheck_edge, reliable_history
 
 
@@ -35,11 +35,11 @@ class RoadImageTests(unittest.TestCase):
         baseline = (reference, edge, 80)
         road = reference.copy()
         road[57:63, 36:85] = [30, 42, 77]
-        self.assertEqual(recheck_edge(road, legacy_piece_masks(road), edge, 80, {"blue"}, baseline), "blue")
-        self.assertIsNone(recheck_edge(road, legacy_piece_masks(road), edge, 80, {"red"}, baseline))
-        self.assertIsNone(recheck_edge(road, legacy_piece_masks(road), edge, 80, {"blue"}, (road, edge, 80)))
+        self.assertEqual(recheck_edge(road, single_photo_piece_masks(road), edge, 80, {"blue"}, baseline), "blue")
+        self.assertIsNone(recheck_edge(road, single_photo_piece_masks(road), edge, 80, {"red"}, baseline))
+        self.assertIsNone(recheck_edge(road, single_photo_piece_masks(road), edge, 80, {"blue"}, (road, edge, 80)))
         occluded = road.copy()
         occluded[48:73, 60:100] = [207, 176, 121]
-        self.assertIsNone(recheck_edge(occluded, legacy_piece_masks(occluded), edge, 80, {"blue"}, baseline))
+        self.assertIsNone(recheck_edge(occluded, single_photo_piece_masks(occluded), edge, 80, {"blue"}, baseline))
         brighter = reference + 20
-        self.assertIsNone(recheck_edge(brighter, legacy_piece_masks(brighter), edge, 80, {"blue"}, baseline))
+        self.assertIsNone(recheck_edge(brighter, single_photo_piece_masks(brighter), edge, 80, {"blue"}, baseline))

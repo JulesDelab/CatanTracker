@@ -1,16 +1,19 @@
 """Exercise grid reviews through the Dataset page's HTTP boundary."""
 
 from contextlib import closing
+from hashlib import sha256 as digest
+from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
+from zipfile import ZipFile
 
 from PIL import Image
 
-from vision.labeling.catalog import add_frame, add_source, connect, sha256
+from vision.labeling.catalog import add_frame, add_source, connect
 from vision.labeling.grid import crop_site, projected_sites
 from vision.tests.board_sample import BoardSample, encode
 from vision.tests.test_visualizer import running_server
@@ -22,7 +25,7 @@ def populate(root, *, dataset=None):
     images = dataset / "images" if dataset else root
     with closing(connect(history / "catalog.sqlite3")) as db:
         for split in ("train", "val"):
-            add_source(db, split, split, split, "local", split, "Generated", "synthetic", "tests")
+            add_source(db, split, split, "local", split, "Generated", "synthetic", "tests")
             for name, photo in [("setup", sample.image.copy()), ("play", sample.opening())]:
                 if split == "val":
                     photo.putpixel((0, 0), (1, 2, 3))
@@ -91,19 +94,21 @@ class GridTests(unittest.TestCase):
                     with self.assertRaises(HTTPError):
                         review(frame, "yolo26n")
                     if frame == 2:
-                        with self.assertRaises(HTTPError):
-                            request("/api/dataset/export", export)
+                        early = request("/api/dataset/export", dict(export, version="early"))
+                        self.assertEqual((early["examples"], early["games"]), (2, 1))
+                        self.assertTrue(early["readiness"])
                 self.assertFalse(review(5)["sites"])
                 result = request("/api/dataset/export", export)
-                self.assertEqual(result["by_split"], dict(train=2, val=2, test=0))
-                path = Path(result["dataset"])
-                samples = json.loads(path.read_text())["samples"]
-                self.assertEqual({x["location"] for x in samples}, {"V01", "V02"})
-                for row in samples:
-                    png = path.parent / row["path"]
-                    self.assertEqual(row["sha256"], sha256(png))
-                    with Image.open(png) as crop:
-                        self.assertEqual(crop.size, (64, 64))
+                self.assertEqual((result["examples"], result["games"]), (4, 2))
+                with ZipFile(result["archive"]) as archive:
+                    samples = json.loads(archive.read("manifest.json"))["samples"]
+                    self.assertEqual({x["location"] for x in samples}, {"V01", "V02"})
+                    for row in samples:
+                        data = archive.read(row["path"])
+                        self.assertEqual(row["sha256"], digest(data).hexdigest())
+                        self.assertNotIn("split", row)
+                        with Image.open(BytesIO(data)) as crop:
+                            self.assertEqual(crop.size, (64, 64))
                 with self.assertRaises(HTTPError):
                     request("/api/dataset/export", export)
                 edited = dict(submission, labels={"V01": {"class": "city"}})
@@ -115,5 +120,5 @@ class GridTests(unittest.TestCase):
                 self.assertNotEqual(review(4)["setup"], submission["setup"])
                 with self.assertRaises(HTTPError):
                     request("/api/dataset/labels", submission)
-                with self.assertRaises(HTTPError):
-                    request("/api/dataset/export", dict(export, version="v2"))
+                current = request("/api/dataset/export", dict(export, version="v2"))
+                self.assertEqual((current["examples"], current["games"]), (2, 1))

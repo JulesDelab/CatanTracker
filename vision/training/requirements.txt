@@ -1,6 +1,5 @@
-# Core vision plus the optional detector and training runtime.
+# Core vision plus the optional local detector runtime.
 -r ../../requirements.txt
 
 torch
-torchvision
 ultralytics>=8.4,<9

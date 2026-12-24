@@ -11,7 +11,7 @@ In **Images**, start with a clear Board Setup PNG or JPEG with the full blue bor
 | Track one game across photos | [Images](visualizer/README.md#image-processing). Accept **Board Setup** before placements, then **Opening Complete** after all starting pieces. Add **In Play** photos in order. |
 | Follow a local recording | [Video Processing](visualizer/README.md#video-processing). Open the recording and choose **Start replay here** before placements. |
 | Investigate a missed reading | [Pipelines](visualizer/README.md#pipelines). Inspect a result, compare thresholds or try a filter. |
-| Prepare training examples | [Dataset](visualizer/README.md#dataset). Add board photos by game, review locations or boxes, then export with a game-level split. |
+| Prepare training examples | [Dataset](visualizer/README.md#dataset). Add board photos, review locations or boxes, then export a ZIP. The number notebook splits by board setup; the piece notebooks split by game. |
 
 ## What works today
 

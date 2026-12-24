@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from .catalog import SPLITS, add_frame, add_media, add_source, connect, default_db, frame_rows, seed, status
+from .catalog import add_frame, add_media, add_source, connect, default_db, frame_rows, seed, status
 from .annotations import annotate, import_external, import_revision
 from .assets import select_image
 from .export import export_dataset, export_model
@@ -21,7 +21,6 @@ def parser():
     source = sub.add_parser("add-source")
     for name in ("id", "group", "locator", "title", "provenance", "reuse-notes"):
         source.add_argument("--" + name, required=True)
-    source.add_argument("--split", choices=SPLITS, required=True)
     source.add_argument("--kind", choices=("youtube", "local"), required=True)
     media = sub.add_parser("add-media")
     media.add_argument("--source", required=True)
@@ -77,7 +76,7 @@ def main(argv=None):
         elif args.command == "status":
             result = status(db)
         elif args.command == "add-source":
-            add_source(db, args.id, args.group, args.split, args.kind, args.locator, args.title, args.provenance, args.reuse_notes)
+            add_source(db, args.id, args.group, args.kind, args.locator, args.title, args.provenance, args.reuse_notes)
             result = {"source": args.id}
         elif args.command == "add-media":
             result = {"media_id": add_media(db, args.source, args.file, args.source_start_seconds)}
@@ -115,7 +114,7 @@ def main(argv=None):
                 raise ValueError("Use --model and --version, or --output for legacy labels.")
         elif args.command == "queue":
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            fields = ["id", "path", "source_id", "group_id", "split", "source_seconds", "review", "label_status", "notes"]
+            fields = ["id", "path", "source_id", "group_id", "source_seconds", "review", "label_status", "notes"]
             with args.output.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
                 writer.writeheader()

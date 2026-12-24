@@ -12,7 +12,6 @@ from zipfile import ZipFile
 
 from vision.tests.board_sample import BoardSample, encode
 from vision.tests.test_visualizer import running_server
-from vision.training.split import assign_games, detector_lists
 
 
 class BoardImportTests(unittest.TestCase):
@@ -62,36 +61,27 @@ class BoardImportTests(unittest.TestCase):
                 self.assertEqual(Path(csv_file), dataset / "labels.csv")
                 [row] = [r for r in labels() if r["filename"] == "000001.png"]
                 self.assertEqual((row["class"], row["class_id"], row["cx_norm"]), ("settlement", "0", "0.5"))
-                export = request("/api/dataset/export", dict(catalog=catalog, model="yolo26n", version="test1",
-                                 train_percent=60, split_seed=6, colab=True))
-                self.assertEqual(Path(export["dataset"]), dataset / "exports" / "yolo26n" / "test1" / "data.yaml")
+                with self.assertRaises(HTTPError) as split_error:
+                    request("/api/dataset/export", dict(catalog=catalog, model="yolo26n", version="test1",
+                                                        train_percent=60))
+                self.assertEqual(split_error.exception.code, 400)
+                export = request("/api/dataset/export", dict(catalog=catalog, model="yolo26n", version="test1"))
+                self.assertEqual(Path(export["archive"]), dataset / "exports" / "yolo26n" / "test1" / "yolo26n-test1.zip")
                 with ZipFile(export["archive"]) as bundle:
                     meta = json.loads(bundle.read("manifest.json"))
                     samples = meta["samples"]
-                    self.assertEqual(len({r["group_id"] for r in samples if r["split"] == "train"}), 3)
-                cells = json.loads(Path(export["notebook"]).read_text(encoding="utf-8"))["cells"]
-                self.assertIn("TRAIN_PERCENT = 60", "".join(cells[1]["source"]))
+                    self.assertEqual(len(samples), 6)
+                    self.assertTrue(all("split" not in r for r in samples))
+                    self.assertEqual(len({r["group_id"] for r in samples}), 5)
+                notebook = Path(__file__).resolve().parents[1] / "training/notebooks/03-piece-yolo26n.ipynb"
+                cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
                 scratch = root / "split"
                 scratch.mkdir()
                 ns = dict(manifest=meta, root=scratch, TRAIN_PERCENT=80, SPLIT_SEED=6, json=json)
                 exec("".join(cells[2]["source"]), ns)
                 self.assertEqual(list(ns["assignments"].values()).count("train"), 4)
-                paths = detector_lists(scratch, scratch, samples)
+                paths = ns["detector_lists"](scratch, scratch, samples)
                 for name, path in paths.items():
                     self.assertEqual(Path(path).read_text().splitlines(),
                                      [str(scratch / r["path"]) for r in samples if r["split"] == name])
-                self.assertTrue(all(f["split"] == "train" for f in request("/api/dataset?catalog=" + catalog)["frames"]))
-
-    def test_split_validation_and_holdout(self):
-        rows = [dict(group_id=i, split="train") for i in [3, 3, 5, 7, 8]]
-        rows.append(dict(group_id=10, split="test"))
-        for value in (0, 100, True, 0.8):
-            with self.assertRaises(ValueError):
-                assign_games(rows, value)
-        with self.assertRaises(ValueError):
-            assign_games(rows[:2], 80)
-        assigned = assign_games(rows, 50, 18)
-        self.assertEqual(assigned, assign_games(rows[::-1], 50, 18))
-        self.assertEqual(assigned[10], "test")
-        self.assertEqual(rows[0]["split"], rows[1]["split"])
-        self.assertEqual(list(assigned.values()).count("val"), 2)
+                self.assertTrue(all("split" not in f for f in request("/api/dataset?catalog=" + catalog)["frames"]))

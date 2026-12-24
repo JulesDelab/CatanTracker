@@ -1,6 +1,6 @@
 # Saved recognition pipelines
 
-Choose **Processing options → Pipeline** in [Images](../visualizer/README.md#image-processing) for game photos. Manual video inspections also support the standalone and snapshot readers. Use [Pipelines](../visualizer/README.md#pipelines) to inspect a run or save a new version. Use an explicit ID and version for repeatable runs. The definition declares the reader, stages, supported options, required inputs and optional checkpoint. The runner returns recognition, optional raw diagnostic masks, the resulting context, provenance, processing latency and any issue.
+Choose **Processing options → Pipeline** in [Images](../visualizer/README.md#image-processing) for game photos. Manual video inspections also support standalone photo readers. Use [Pipelines](../visualizer/README.md#pipelines) to inspect a run or save a new version. Use an explicit ID and version for repeatable runs. The definition declares the reader, stages, supported options, required inputs and optional checkpoint. The runner returns recognition, optional raw diagnostic masks, the resulting context, provenance, processing latency and any issue.
 
 The default library combines [bundled definitions](../data/defaults/pipelines/) with versions saved under `vision/data/settings/pipelines/`. The visualizer writes new versions to the settings directory. Use `--definitions` to work with a dedicated library.
 
@@ -10,9 +10,6 @@ The default library combines [bundled definitions](../data/defaults/pipelines/) 
 | `photo-game@2` | Fit Setup once, register later frames directly to it, and track supported board observations |
 | `standalone-photo-relative@1` | Rectify one board photo, group its terrain colors, and run the single-photo readers |
 | `photo-game-relative@1` | Use the rectified grid and board-relative colors at Setup, then register and track as in Photo Game |
-| `automatic-snapshot@1` | Inspect an individual frame and optionally detect objects in board and tray regions |
-
-`standalone-photo@1`, `photo-game@1`, `calibrated-snapshot@1` and derived definitions that use their retired stages or inputs can be viewed through saved results. The runner rejects execution of these definitions.
 
 ## Python runner for developers
 
@@ -51,4 +48,4 @@ Run the full vision suite from the repository root after changing a reader, pipe
 & .\.venv\Scripts\python.exe -B -m unittest discover -s vision/tests -t . -v
 ```
 
-The [snapshot CLI](snapshot_cli.py) and [Setup utility](../board/layout/setup.py) support [additional developer options](../PLAN.md#visualizer-gaps). Keep their shared recognition functions in sync with the visualizer.
+The [Setup utility](../board/layout/setup.py) supports [additional developer options](../PLAN.md#visualizer-gaps).

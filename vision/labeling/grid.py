@@ -6,9 +6,8 @@ from statistics import median
 
 from ..board.layout.tokens import DEFAULT_REPLAY_TEMPLATES, NUMBERS, read_tile_number
 from ..reporting.artifacts import scratch_directory
-from ..training.split import assign_games
 from .assets import image_path, select_image, selected_image
-from .catalog import SPLITS, frame_rows, now, sha256, transaction
+from .catalog import frame_rows, now, sha256, transaction
 from .export import export_directory
 
 MODEL = "grid-cnn"
@@ -18,7 +17,7 @@ EXCLUDED = ("unknown", "occluded")
 TOKENS = "number-tokens"
 WORKFLOWS = {
     MODEL: dict(id=MODEL, title="Grid CNN · Board locations", heads=HEADS, excluded=EXCLUDED),
-    TOKENS: dict(id=TOKENS, title="Number tokens · OCR & MobileNet", heads={"number": list(map(str, NUMBERS))},
+    TOKENS: dict(id=TOKENS, title="Number tokens · MobileNet", heads={"number": list(map(str, NUMBERS))},
                  excluded=(*EXCLUDED, "no_token")),
 }
 SIZE = 64
@@ -180,7 +179,7 @@ def reviewed_frames(db, model, workflow):
             yield dict(frame), revision, sites, usable
 
 
-def export_grid(db, version, model=MODEL, *, train_percent=None, seed=42):
+def export_grid(db, version, model=MODEL, *, destination=None):
     from PIL import Image, ImageOps
 
     config = workflow_config(db, model)
@@ -188,8 +187,7 @@ def export_grid(db, version, model=MODEL, *, train_percent=None, seed=42):
         import numpy as np
         from ..board.layout.setup import load_templates
         templates = load_templates(DEFAULT_REPLAY_TEMPLATES)
-    target = export_directory(db, model, version)
-    counts = dict.fromkeys(SPLITS, 0)
+    target = destination or export_directory(db, model, version)
     samples = []
     with transaction(db):
         if target.exists():
@@ -199,22 +197,21 @@ def export_grid(db, version, model=MODEL, *, train_percent=None, seed=42):
             staging = scratch / "dataset"
             staging.mkdir()
             inputs = list(reviewed_frames(db, model, config))
-            assign_games([frame for frame, *_ in inputs], train_percent, seed)
+            if not inputs:
+                raise ValueError("No approved, reviewed crops for the current Board Setup.")
             for frame, revision, sites, labels in inputs:
                 image = selected_image(db, frame["id"])
                 if image is None or sha256(image_path(db, image)) != frame["sha256"]:
                     raise ValueError(f"Model image {frame['id']} is unavailable or changed.")
                 with Image.open(image_path(db, image)) as source:
                     pixels = ImageOps.exif_transpose(source).convert("RGB")
-                split = frame["split"]
                 if model == TOKENS:
                     rgb = np.asarray(pixels)
                 for key, label in labels.items():
                     site = sites[key]
-                    path = staging / split / site["head"] / label["class"] / f"{image['image_id']}_{key}.png"
+                    path = staging / "all" / site["head"] / label["class"] / f"{image['image_id']}_{key}.png"
                     path.parent.mkdir(parents=True, exist_ok=True)
                     crop_site(pixels, site).save(path)
-                    counts[split] += 1
                     evidence = {}
                     if "dataset" in config:
                         evidence["class_id"] = config["dataset"]["labels"][label["class"]]
@@ -223,19 +220,15 @@ def export_grid(db, version, model=MODEL, *, train_percent=None, seed=42):
                         evidence["template"] = read_tile_number(rgb, tile, site["span"] / .72, templates)
                     samples.append(dict(path=path.relative_to(staging).as_posix(), sha256=sha256(path),
                                         image_id=image["image_id"], image_sha256=frame["sha256"],
-                                        source_id=frame["source_id"], group_id=frame["group_id"], split=split,
+                                        source_id=frame["source_id"], group_id=frame["group_id"],
                                         source_seconds=frame["source_seconds"], decoded_frame=frame["decoded_frame"],
                                         setup_run=revision["setup_run"], revision=revision["id"],
                                         reviewer=revision["reviewer"], location=key, **site, **label, **evidence))
-            for split in ("train", "val"):
-                if not counts[split]:
-                    raise ValueError(f"No approved, reviewed {split} crops for the current Board Setup.")
             manifest = dict(schema_version=1, model=model, heads=config["heads"], size=SIZE, created_at=now(), samples=samples)
             if "dataset" in config:
                 manifest["dataset"] = config["dataset"]
-            manifest.update(train_percent=train_percent, split_seed=seed)
             if model == TOKENS:
                 manifest["template_sha256"] = sha256(DEFAULT_REPLAY_TEMPLATES)
             (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             staging.rename(target)
-    return {"dataset": str(target / "manifest.json"), "by_split": counts}
+    return {"dataset": str(target / "manifest.json"), "samples": len(samples)}

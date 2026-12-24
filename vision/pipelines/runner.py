@@ -8,34 +8,21 @@ from pathlib import Path
 import re
 from threading import Lock
 from time import perf_counter
-from types import SimpleNamespace
 
-from ..board.pieces.buildings import template_inputs
 from ..labeling.catalog import sha256 as file_hash
 from ..paths import DATA_ROOT, DEFAULTS_ROOT
 from ..reporting.artifacts import input_hashes, pipeline_version, write_json
 from . import photo
 from .game import Game
-from .snapshot import read_snapshot
 
 
 DEFINITIONS = DEFAULTS_ROOT / "pipelines"
 CUSTOM_DEFINITIONS = DATA_ROOT / "settings" / "pipelines"
 SAVE_LOCK = Lock()
-SNAPSHOT_DEFAULTS = dict(
-    board=None, tray=None, locate_board=False, locate_tray=False, read_pieces=False, read_hexes=False,
-    legacy_piece_colors=False, building_templates=None, weights=None,
-    size=640, device="cpu", confidence=.25,
-)
 PHOTO_DEFAULTS = {key: parameter.default for key, parameter in signature(photo.inspect).parameters.items()
                   if key not in {"image", "evidence", "orientation", "refine_corners"} and parameter.default is not parameter.empty}
 PHOTO_DEFAULTS.update(preset="read", region="auto")
-PATH_OPTIONS = {"building_templates", "weights"}
-RETIRED_INPUTS = {"calibration", "calibration_path", "review", "review_path", "player_palette",
-                  "opening_players", "learn_player_colors", "player_colors",
-                  "history_frame", "history_frames", "history_paths"}
-RETIRED_STAGES = {"align_reference", "apply_exact_image_review", "compare_review",
-                  "align_setup", "compare_opening"}
+PATH_OPTIONS = {"weights"}
 KEEP_BINDING = object()
 
 
@@ -79,13 +66,15 @@ def definitions(root=DEFINITIONS):
 
 
 def is_executable(definition):
-    if (RETIRED_INPUTS.intersection(definition["required_inputs"])
-            or RETIRED_INPUTS.intersection(definition["options"])
-            or RETIRED_STAGES.intersection(definition["stages"])):
+    # Saved copies may change options, but cannot claim a different execution path.
+    keys = ("reader", "stages", "required_inputs", "result_schema_version")
+    supported = (json.loads(path.read_text(encoding="utf-8")) for path in DEFINITIONS.glob("*/v*.json"))
+    if not any(all(definition.get(key) == item.get(key) for key in keys) for item in supported):
         return False
-    reader = definition["reader"]
-    return reader == "snapshot.read_snapshot" or (
-        reader in {"photo.inspect", "game.Game.inspect"} and definition.get("result_schema_version") == 2)
+    defaults = {"photo.inspect": PHOTO_DEFAULTS,
+                "game.Game.inspect": {"players", "weights", "number_templates", "orientation",
+                                      "foreground_threshold", "relative_colors"}}
+    return not (definition["options"].keys() - set(defaults[definition["reader"]]))
 
 
 def require_executable(definition):
@@ -105,10 +94,8 @@ def save_definition(root, source, pipeline_id, name, options, *, checkpoint=KEEP
         # Only serialize options the editor supports. Inputs are supplied separately at run time.
         choices = {
             "photo.inspect": {"preset": ("find", "layout", "read"), "region": ("auto", "full"),
-                              "legacy_piece_colors": (False, True), "find_tray": (False, True)},
+                              "find_tray": (False, True)},
             "game.Game.inspect": {"players": (3, 4)},
-            "snapshot.read_snapshot": {key: (False, True) for key in
-                ("locate_board", "locate_tray", "read_pieces", "read_hexes", "legacy_piece_colors")},
         }[source["reader"]]
         for key, value in options.items():
             if key not in choices or not any(type(value) is type(item) and value == item for item in choices[key]):
@@ -133,8 +120,6 @@ def options_for(definition, options):
     reader = definition["reader"]
     if reader == "photo.inspect":
         defaults = PHOTO_DEFAULTS
-    elif reader == "snapshot.read_snapshot":
-        defaults = SNAPSHOT_DEFAULTS
     elif reader == "game.Game.inspect":
         defaults = dict(players=4, weights=None, number_templates=None, orientation=0, foreground_threshold=28,
                         relative_colors=False)
@@ -194,8 +179,6 @@ def option_provenance(key, value):
 
 def provenance_for(definition, image, effective, before, after):
     paths = [value for value in effective.values() if isinstance(value, Path) and value.is_file()]
-    if templates := effective.get("building_templates"):
-        paths.extend(template_inputs(templates))
     reference = (before.reference or after.reference) if isinstance(before, Game) else None
     before_palette = before.palette if isinstance(before, Game) else None
     after_palette = after.palette if isinstance(after, Game) else None
@@ -258,10 +241,6 @@ def run_frame(pipeline, image_bytes, *, context=None, diagnostics=True, options=
             image_bytes, weights=effective["weights"], relative_colors=effective["relative_colors"],
             number_templates=number_bank(effective["number_templates"]), orientation=effective["orientation"],
             observation=observation, evidence=evidence if diagnostics else False, foreground_threshold=threshold)
-    else:
-        check_checkpoint(definition, effective)
-        result = read_snapshot(image_bytes, SimpleNamespace(**effective),
-                               evidence=evidence if diagnostics else None)
     if "result_schema_version" in definition:
         result["schema_version"] = definition["result_schema_version"]
     elapsed_ms = round((perf_counter() - started) * 1000, 1)

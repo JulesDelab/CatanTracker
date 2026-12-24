@@ -7,7 +7,6 @@ from ..board.snapshot import projected_tile_width, read_automatic_board, read_re
 from ..images import image_size
 from .regions import locate_board, locate_regions, locate_tray
 from .zones import check_zones
-from ..reporting.http import png_url
 
 
 def board_map_geometry():
@@ -34,13 +33,9 @@ def add_board_result(result, state, details, evidence=None):
         left, top, right, bottom = result["zones"]["board"]
         result["alignment"] = {"edges": details["edges"], "vertices": details["intersections"]}
         result["map"] = board_map_geometry()
-        if evidence is not False:
-            masks = {color: Image.fromarray(mask[top:bottom, left:right])
-                     for color, mask in details["masks"].items()}
-            if evidence is None:
-                result["masks"] = {color: png_url(mask) for color, mask in masks.items()}
-            else:
-                evidence["masks"] = masks
+        if isinstance(evidence, dict):
+            evidence["masks"] = {color: Image.fromarray(mask[top:bottom, left:right])
+                                 for color, mask in details["masks"].items()}
 
 
 def inspect_game_frame(image, reference, *, player_palette=None, opening_players=None, settlement_sizes=None,
@@ -72,18 +67,17 @@ def inspect_game_frame(image, reference, *, player_palette=None, opening_players
     return result
 
 
-def inspect(image, *, preset, region, manual_board=None, tray=None, find_tray=None, full_tray=False,
-            weights=None, legacy_piece_colors=False, number_templates=None, orientation=0, refine_corners=False,
+def inspect(image, *, preset, region, find_tray=None,
+            weights=None, number_templates=None, orientation=0, refine_corners=False,
             relative_colors=False, evidence=None):
     size = image_size(image)
-    if full_tray:
-        return {"preset": preset, "size": size, "region": "skip", "tray_region": "full",
-                "zones": {"tray": [0, 0, *size]}}
-
-    locator = None if evidence is False else {}
+    if preset not in {"find", "layout", "read"} or region not in {"auto", "full"}:
+        raise ValueError("Select a supported preset and board region.")
+    locator = {} if isinstance(evidence, dict) else None
     if find_tray is None:
-        find_tray = preset == "find" and tray is None and region == "auto"
-    tray_region = "auto" if find_tray else "manual" if tray is not None else "skip"
+        find_tray = preset == "find" and region == "auto"
+    tray_region = "auto" if find_tray else "skip"
+    tray = None
     if region == "auto" and find_tray:
         _, located = locate_regions(image, diagnostics=locator)
         board, tray = located["board"], located["tray"]
@@ -91,8 +85,6 @@ def inspect(image, *, preset, region, manual_board=None, tray=None, find_tray=No
         _, board = locate_board(image, diagnostics=locator)
     elif region == "full":
         board = [0, 0, *size]
-    else:
-        board = manual_board
     if region != "auto" and find_tray:
         _, tray = locate_tray(image, board_bounds=board, diagnostics=locator)
     reads_pieces = preset == "read"
@@ -117,12 +109,9 @@ def inspect(image, *, preset, region, manual_board=None, tray=None, find_tray=No
     result = {"preset": preset, "size": size, "region": region, "tray_region": tray_region, "zones": zones}
     for original, key in (("mask", "locator_mask"), ("tray_mask", "tray_locator_mask")):
         if locator and original in locator:
-            if evidence is None:
-                result[key] = png_url(locator[original])
-            else:
-                evidence[key] = locator[original]
+            evidence[key] = locator[original]
     building_detections = ()
-    if board and weights is not None and preset in {"read", "layout", "detect"}:
+    if board and weights is not None and preset in {"read", "layout"}:
         # The tray is only a framing preview in the visualizer.
         result["detector"] = run_detector(image, {"board": board}, weights)
         building_detections = result["detector"]["zones"]["board"]["detections"]
@@ -132,9 +121,7 @@ def inspect(image, *, preset, region, manual_board=None, tray=None, find_tray=No
     if reads_pieces and layout is not None:
         details = {}
         state = read_automatic_board(image, layout, diagnostics=details,
-                                     building_detections=building_detections,
-                                     legacy_piece_colors=legacy_piece_colors,
-                                     single_photo_piece_colors=not legacy_piece_colors)
+                                     building_detections=building_detections)
         add_board_result(result, state, details, evidence)
     elif reads_pieces:
         result["board"] = {"status": "board_not_found"}

@@ -26,7 +26,7 @@ def photos(db):
     return {row["id"]: Path(row["path"]).name for row in db.execute("SELECT id,path FROM frames")}
 
 
-def import_board(db, data, *, source=None, game=None):
+def import_board(db, data, *, source=None, game=None, setup=None):
     width, height = image_size(data)
     digest = sha256(data).hexdigest()
     suffix = ".png" if data.startswith(b"\x89PNG") else ".jpg"
@@ -35,13 +35,15 @@ def import_board(db, data, *, source=None, game=None):
     try:
         with transaction(db):
             if not source:
-                source = (game or "").strip()
+                config = portable.config_for(db)
+                number_task = bool(config and config["task"] == "number")
+                label = "board setup" if number_task else "game"
+                source = ((setup if number_task else game) or "").strip()
                 if not source or len(source) > 100:
-                    raise ValueError("Enter a game name of up to 100 characters.")
+                    raise ValueError(f"Enter a {label} name of up to 100 characters.")
                 if db.execute("SELECT 1 FROM sources WHERE id=? OR group_id=?", (source, source)).fetchone():
-                    raise ValueError("That game exists. Choose it from the game menu.")
-                # New games start in train. Exports can repartition all non-test games.
-                add_source(db, source, source, "train", "local", "board:" + source, source,
+                    raise ValueError(f"That {label} exists. Choose it from the menu.")
+                add_source(db, source, source, "local", "board:" + source, source,
                            "Direct board photo upload", "Local development")
             get_source(db, source)
             old = db.execute("SELECT id,source_id FROM frames WHERE sha256=?", (digest,)).fetchone()
@@ -98,22 +100,24 @@ def write_labels(db):
     files = photos(db)
     config = portable.config_for(db)
     stream = StringIO(newline="")
-    fields = ("filename", "game", "source", "split", "frame", "review", "workflow", "revision",
+    group_field = "board_setup" if config["task"] == "number" else "game"
+    fields = ("filename", group_field, "source", "frame", "review", "workflow", "revision",
               "class_id", "class", *config["attributes"])
     fields += (("cx_norm", "cy_norm", "width_norm", "height_norm") if config["task"] == "boxes"
                else ("setup", "head", "location", "x", "y", "span", "angle"))
     writer = csv.DictWriter(stream, fieldnames=fields)
     writer.writeheader()
     for frame, filename in sorted(files.items(), key=lambda item: item[1]):
-        row = db.execute("SELECT f.review,f.source_id,s.group_id,g.split FROM frames f JOIN sources s "
-                         "ON s.id=f.source_id JOIN game_groups g ON g.id=s.group_id WHERE f.id=?", (frame,)).fetchone()
+        row = db.execute("SELECT f.review,f.source_id,s.group_id FROM frames f JOIN sources s "
+                         "ON s.id=f.source_id WHERE f.id=?", (frame,)).fetchone()
         for label in list(current_labels(db, frame, config)) or [{}]:
-            values = dict(filename=filename, game=row["group_id"], source=row["source_id"],
+            values = dict(filename=filename, source=row["source_id"],
                           frame=frame, review=row["review"], **label)
-            values.update(split=row["split"], class_id=config["labels"].get(label.get("class")))
+            values[group_field] = row["group_id"]
+            values.update(class_id=config["labels"].get(label.get("class")))
             if config["task"] == "number" and values["class_id"] is not None:
                 values["number"] = label["class"]
-            for key in ("game", "source", "color"):
+            for key in (group_field, "source", "color"):
                 if key in values and values[key].lstrip().startswith(("=", "+", "-", "@")):
                     values[key] = "'" + values[key]
             writer.writerow(values)

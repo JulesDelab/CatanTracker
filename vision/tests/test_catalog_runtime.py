@@ -34,8 +34,8 @@ class CatalogTests(unittest.TestCase):
         self.temp_root = Path(tempfile.gettempdir()).resolve()
         self.assertTrue(self.root.is_relative_to(self.temp_root))
         self.db = lab.connect(self.root / "catalog.sqlite3")
-        for sid, split in (("a", "train"), ("b", "val"), ("c", "test")):
-            lab.add_source(self.db, sid, f"game-{sid}", split, "local", f"local:{sid}",
+        for sid in ("a", "b", "c"):
+            lab.add_source(self.db, sid, f"game-{sid}", "local", f"local:{sid}",
                            f"Game {sid}", "Generated test fixture", "Local synthetic test only")
 
     def tearDown(self):
@@ -76,16 +76,16 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(state["images"], 0)
         self.assertEqual(state["experiments"], 0)
 
-    def test_same_game_cannot_cross_splits(self):
-        with self.assertRaisesRegex(ValueError, "split leakage"):
-            lab.add_source(self.db, "alternate", "game-a", "val", "local", "other", "Other", "p", "r")
-        self.assertFalse(self.db.execute("SELECT 1 FROM sources WHERE id='alternate'").fetchone())
+    def test_same_game_can_have_multiple_sources(self):
+        lab.add_source(self.db, "alternate", "game-a", "local", "other", "Other", "p", "r")
+        self.assertEqual(lab.get_source(self.db, "alternate")["group_id"], "game-a")
+        self.assertNotIn("split", lab.get_source(self.db, "alternate").keys())
 
-    def test_youtube_timestamp_variants_cannot_cross_splits(self):
-        lab.add_source(self.db, "yt1", "youtube-game", "train", "youtube",
+    def test_youtube_timestamp_variants_are_deduplicated(self):
+        lab.add_source(self.db, "yt1", "youtube-game", "youtube",
                        "https://youtube.com/watch?v=rBDWzpjFyjs&t=123", "Test", "p", "r")
         with self.assertRaises(sqlite3.IntegrityError):
-            lab.add_source(self.db, "yt2", "another-group", "val", "youtube",
+            lab.add_source(self.db, "yt2", "another-group", "youtube",
                            "https://www.youtube.com/watch?v=rBDWzpjFyjs", "Test", "p", "r")
         self.assertFalse(self.db.execute("SELECT 1 FROM game_groups WHERE id='another-group'").fetchone())
 
@@ -142,18 +142,18 @@ class CatalogTests(unittest.TestCase):
         output = self.root / "dataset"
         result = export_dataset(self.db, output)
         self.assertEqual(result["frames"], 2)
-        self.assertTrue((output / "labels" / "train" / f"frame_{train:08d}.txt").read_text().startswith("2 "))
+        self.assertTrue((output / "labels" / "all" / f"frame_{train:08d}.txt").read_text().startswith("2 "))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM annotation_revisions WHERE frame_id=?", (train,)).fetchone()[0], 2)
-        self.assertEqual(runtime.checked_dataset(output / "data.yaml"), output / "data.yaml")
+        self.assertEqual(runtime.checked_dataset(output / "manifest.json"), output / "manifest.json")
         with self.assertRaisesRegex(ValueError, "already exists"):
             export_dataset(self.db, output)
 
-    def test_export_requires_independent_reviewed_validation_data(self):
-        train, _ = self.frame()
-        self.labels(train)
-        with self.assertRaisesRegex(ValueError, "val images"):
-            export_dataset(self.db, self.root / "invalid")
-        self.assertFalse((self.root / "invalid").exists())
+    def test_export_accepts_one_reviewed_game(self):
+        frame, _ = self.frame()
+        self.labels(frame)
+        result = export_dataset(self.db, self.root / "single-game")
+        self.assertEqual(result["frames"], 1)
+        self.assertEqual(runtime.checked_dataset(Path(result["dataset"])), Path(result["dataset"]))
 
     def test_modified_input_is_rejected(self):
         fid, path = self.frame()
@@ -163,35 +163,33 @@ class CatalogTests(unittest.TestCase):
 
     def test_export_detects_label_tampering(self):
         output = self.dataset()
-        label = next((output / "labels" / "train").glob("*.txt"))
+        label = next((output / "labels" / "all").glob("*.txt"))
         label.write_text("0 .5 .5 .1 .1", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "label changed"):
-            runtime.checked_dataset(output / "data.yaml")
+            runtime.checked_dataset(output / "manifest.json")
 
     def test_export_rejects_unmanifested_files(self):
         output = self.dataset()
-        png(output / "images" / "train" / "unreviewed.png", (50, 50, 50))
+        png(output / "images" / "all" / "unreviewed.png", (50, 50, 50))
         with self.assertRaisesRegex(ValueError, "unmanifested"):
-            runtime.checked_dataset(output / "data.yaml")
+            runtime.checked_dataset(output / "manifest.json")
 
-    def test_export_allows_only_known_generated_label_caches(self):
+    def test_export_rejects_unmanifested_labels(self):
         output = self.dataset()
-        (output / "labels" / "train.cache").write_bytes(b"simulated-generated-cache")
-        self.assertEqual(runtime.checked_dataset(output / "data.yaml"), output / "data.yaml")
-        (output / "labels" / "unknown.cache").write_bytes(b"not-a-known-cache")
+        (output / "labels" / "unknown.cache").write_bytes(b"not-a-label")
         with self.assertRaisesRegex(ValueError, "unmanifested"):
-            runtime.checked_dataset(output / "data.yaml")
+            runtime.checked_dataset(output / "manifest.json")
 
-    def test_job_manifest_uses_only_approved_requested_split(self):
-        self.frame("a", (1, 0, 0))
+    def test_job_manifest_uses_only_approved_images(self):
+        first, _ = self.frame("a", (1, 0, 0))
         val, _ = self.frame("b", (0, 1, 0))
         self.frame("b", (0, 0, 1), approved=False)
         weights = self.root / "fake-local-weights.pt"
         weights.write_bytes(b"test-only-never-loaded")
         config = json.loads(runtime.BENCHMARK_CONFIG.read_text())
         config["models"] = [str(weights), str(self.root / "missing.pt")]
-        jobs, missing, images = runtime.make_jobs(self.db, config, "val", 30)
-        self.assertEqual([x["frame_id"] for x in images], [val])
+        jobs, missing, images = runtime.make_jobs(self.db, config, 30)
+        self.assertEqual([x["frame_id"] for x in images], [first, val])
         self.assertEqual(len(jobs), 6)
         self.assertEqual(len(missing), 1)
 
@@ -200,7 +198,7 @@ class CatalogTests(unittest.TestCase):
         config["models"] = [str(self.root / "absent.pt")]
         config_path = self.root / "experiment.json"
         config_path.write_text(json.dumps(config))
-        args = argparse.Namespace(config=config_path, split="val", image_limit=30, output=self.root / "readiness.json", dry_run=True)
+        args = argparse.Namespace(config=config_path, image_limit=30, output=self.root / "readiness.json", dry_run=True)
         result = runtime.benchmark(self.db, args)
         self.assertEqual(result["status"], "waiting_for_local_inputs")
         self.assertEqual(result["results"], [])

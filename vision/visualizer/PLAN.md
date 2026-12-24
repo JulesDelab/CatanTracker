@@ -63,7 +63,7 @@ Generate the dataset's label mapping from the selection. **Open dataset** restor
 | `labels.csv` | Image and game IDs, review status and task-specific fields such as normalized boxes or board location IDs |
 | `history/` | Review revisions, original proposals and alignment references needed to reopen the dataset independently |
 
-The Dataset page opens datasets from a dropdown backed by `vision/data/datasets/` and creates new folders there by name. SQLite stores review history inside the folder, and the photo CSV is generated from that history. A copied folder carries game grouping, references, proposal provenance and review revisions with it. Keep model training and versioned trainer exports separate from labeling.
+The Dataset page opens datasets from a dropdown backed by `vision/data/datasets/` and creates new folders there by name. SQLite stores review history inside the folder, and the photo CSV is generated from that history. A copied folder carries game grouping, references, proposal provenance and review revisions with it. Export all reviewed examples to a ZIP without assigning a split; the reusable Colab notebooks split games for training and validation.
 
 ### Detection assistance for pieces
 
@@ -99,7 +99,7 @@ Keep suggestions editable and separate from reviewed labels. Never infer an empt
 | Order | Deliverable | How to verify it |
 | --- | --- | --- |
 | 1 · Implemented | Simplify Images and map pipeline previews by hand | Run Setup, opening and two play photos. Inspect the right stages for each phase, replace Setup and rerun without restoring a session. See [verification](README.md#step-1-verification). |
-| 2 · Implemented | Add the shared Catan picker and dataset folder, starting with piece boxes and intersections | Select just settlements and cities. Check that unrelated labels and suggestions stay hidden. Reopen a copied folder after extending the dictionary and verify unchanged class IDs and game splits. See [verification](README.md#step-2-verification). |
+| 2 · Implemented | Add the shared Catan picker and dataset folder, starting with piece boxes and intersections | Select just settlements and cities. Check that unrelated labels and suggestions stay hidden. Reopen a copied folder after extending the dictionary and verify unchanged class IDs and game grouping. See [verification](README.md#step-2-verification). |
 | 3 | Add virtual board playback to Video | Run a clip at both speeds. Seek across an occlusion and a change. Check identical board states at matching source times with no future readings shown. |
 | 4 | Connect Gameplay to the same view and recognition path | Check a staged camera sequence against the [physical recording checklist](../PLAN.md#fresh-recording-acceptance). Verify automatic updates and camera release on exit. |
 

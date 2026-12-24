@@ -9,15 +9,11 @@ import json
 from pathlib import Path
 import socket
 from threading import Lock
-from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
+from urllib.parse import urlsplit
 
-from ..board.pieces.palette import PLAYER_COUNTS
 from ..images import MAX_BYTES
 from ..paths import DATA_ROOT
-from ..pipelines.game import Game
-from ..pipelines.runner import DEFINITIONS, run_frame
-from ..reporting.http import preview_result
+from ..pipelines.runner import DEFINITIONS
 from .routes import StudioHTTP
 from .studio import Studio
 
@@ -43,16 +39,6 @@ def local_files(paths, suffix):
     return {str(index): path for index, path in enumerate(unique)}
 
 
-def bounds(value):
-    try:
-        coordinates = [int(part) for part in value.replace(",", " ").split()]
-    except ValueError as exc:
-        raise ValueError("Enter crop coordinates as four pixel integers.") from exc
-    if len(coordinates) != 4:
-        raise ValueError("Enter four coordinates in left, top, right, bottom order.")
-    return coordinates
-
-
 class VisualizerServer(ThreadingHTTPServer):
     allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
     allow_reuse_port = False
@@ -61,7 +47,6 @@ class VisualizerServer(ThreadingHTTPServer):
                  definitions_root=DEFINITIONS, datasets_root=None):
         self.weights = weights
         self.number_templates = number_templates
-        self.game = None
         self.open_datasets = {}
         self.datasets_root = Path(datasets_root or DATA_ROOT / "datasets").resolve()
         if workspace is None:
@@ -136,17 +121,6 @@ class VisualizerHandler(StudioHTTP, BaseHTTPRequestHandler):
             return self.studio_get(url)
         if url.path == "/api/options":
             self.send_json(HTTPStatus.OK, self.server.options())
-        elif url.path == "/api/game":
-            game = self.server.game
-            self.send_json(HTTPStatus.OK, {"game": game.status() if game is not None else None})
-        elif url.path == "/api/game/reference":
-            game = self.server.game
-            if game is None or game.reference is None or url.query != f"game={game.id}":
-                self.send_json(HTTPStatus.NOT_FOUND, {"error": "This setup photo is unavailable."})
-                return
-            image = game.reference.image
-            mime = "image/png" if image.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
-            self.send_data(HTTPStatus.OK, mime, image)
         elif url.path in FILES:
             source, mime = FILES[url.path]
             self.send_data(HTTPStatus.OK, mime, source.read_bytes())
@@ -160,54 +134,7 @@ class VisualizerHandler(StudioHTTP, BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path.startswith(("/api/studio", "/api/dataset", "/api/filters")):
             return self.studio_post(url)
-        if url.path not in {"/api/run", "/api/game", "/api/game/frame"}:
-            self.send_json(HTTPStatus.NOT_FOUND, {"error": "Page unavailable."})
-            return
-        try:
-            image = None if url.path == "/api/game" else self.read_upload()
-        except ConnectionError:
-            return
-        except TimeoutError:
-            self.send_json(HTTPStatus.REQUEST_TIMEOUT, {"error": "The image upload timed out. Try uploading again."})
-            return
-        except ValueError as exc:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-        if not self.server.running.acquire(blocking=False):
-            self.send_json(HTTPStatus.CONFLICT, {"error": "An inspection is already running. Try again shortly."})
-            return
-        try:
-            query = parse_qs(url.query, max_num_fields=8)
-            if url.path == "/api/run":
-                status, payload = HTTPStatus.OK, self.run_pipeline(image, query)
-            else:
-                status, payload = self.run_game(image, query)
-        except (OSError, ValueError, RuntimeError, ImportError) as exc:
-            status, payload = HTTPStatus.BAD_REQUEST, {"error": str(exc)}
-        finally:
-            self.server.running.release()
-        self.send_json(status, payload)
-
-    def run_game(self, image, query):
-        game = self.server.game
-        current_id = game.id if game is not None else ""
-        if image is None and query.get("previous", [""])[0] == current_id:
-            players = query.get("players", [""])[0]
-            if players not in {str(count) for count in PLAYER_COUNTS}:
-                raise ValueError("Choose three or four players.")
-            self.server.game = Game(uuid4().hex, int(players))
-            return HTTPStatus.CREATED, {"game": self.server.game.status()}
-        if (image is not None and game is not None and query.get("game", [""])[0] == current_id
-                and query.get("stage", [""])[0] == game.stage):
-            weights = self.get_weights(query.get("weights", [""])[0]) if game.stage == "gameplay" else None
-            run = run_frame("photo-game@2", image, context=game,
-                            options=dict(weights=weights, number_templates=self.server.number_templates,
-                                         players=game.players))
-            next_game, result, issue = run.context, preview_result(run), run.issue
-            self.server.game = next_game
-            return HTTPStatus.OK, {"game": next_game.status(), "result": result, "issue": issue}
-        return HTTPStatus.CONFLICT, {"game": game.status() if game is not None else None,
-                                     "error": "The game changed. Use the current stage to upload a photo."}
+        self.send_json(HTTPStatus.NOT_FOUND, {"error": "Page unavailable."})
 
     def read_upload(self):
         length = int(self.headers.get("Content-Length", "0"))
@@ -222,29 +149,11 @@ class VisualizerHandler(StudioHTTP, BaseHTTPRequestHandler):
             raise ValueError("Send a PNG or JPEG image.")
         return image
 
-    def get_weights(self, weight_id, required=False):
+    def get_weights(self, weight_id):
         weights = self.server.weights.get(weight_id)
-        if (required or weight_id) and (weights is None or self.server.detector_missing):
+        if weight_id and (weights is None or self.server.detector_missing):
             raise ValueError("The local detector requires an available checkpoint and vision runtime.")
         return weights
-
-    def run_pipeline(self, image, query):
-        def option(name, default=""):
-            return query.get(name, [default])[0]
-
-        preset = option("preset", "read")
-        region = option("region", "auto")
-        if preset not in {"find", "layout", "read", "detect"} or region not in {"auto", "full", "manual"}:
-            raise ValueError("Select a supported preset and board region.")
-        weights = self.get_weights(option("weights"), required=preset == "detect")
-        manual_board = bounds(option("board")) if region == "manual" else None
-        tray_input = option("tray", "auto" if preset == "find" and region == "auto" else "skip")
-        tray = bounds(tray_input) if tray_input not in {"auto", "full", "skip", ""} else None
-        run = run_frame("standalone-photo@2", image, options=dict(
-            preset=preset, region=region, manual_board=manual_board, tray=tray, find_tray=tray_input == "auto",
-            full_tray=tray_input == "full", weights=weights, number_templates=self.server.number_templates))
-        return preview_result(run)
-
 
 def main(default_port=8765, initial_path=""):
     parser = argparse.ArgumentParser(description=__doc__)

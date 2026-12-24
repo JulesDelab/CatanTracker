@@ -30,13 +30,12 @@ function stageKeys(item) {
       "masks", ...detector, "detections", ...(opening ? [] : ["tracking"])];
   }
   const keys = ["inputs"];
-  const snapshot = pipeline?.reader === "snapshot.read_snapshot";
-  if (!snapshot || options.locate_board || options.locate_tray || display?.locator_mask) keys.push("regions");
+  keys.push("regions");
   if (options.relative_colors || pipeline?.stages?.includes("group_tile_colors") || display?.top_down) {
     keys.push("rectification", "groups");
   }
-  const pieces = snapshot ? options.read_pieces : options.preset === "read";
-  if (phase === "setup" || pieces || options.read_hexes || options.preset === "layout" || display?.hex_layout) {
+  const pieces = options.preset === "read";
+  if (phase === "setup" || pieces || options.preset === "layout" || display?.hex_layout) {
     keys.push("layout");
   }
   keys.push(...detector);

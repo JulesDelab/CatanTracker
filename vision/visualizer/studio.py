@@ -9,16 +9,14 @@ import re
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from ..images import image_size
 from ..recordings import Recording, TIME_BASIS, VIDEO_SUFFIXES
 from ..pipelines.game import STILL_TIME, Game, SetupReference, observe_board
 from ..pipelines.runner import definitions, is_executable, load_definition, require_executable, run_frame
-from ..pipelines.photo import board_map_geometry
 from ..reporting.artifacts import atomic_write, write_json
 from .replay import VideoReplay
 
 
-PHASES = {"setup", "start", "gameplay", "standalone"}
+PHASES = {"setup", "start", "gameplay"}
 
 
 def valid_id(value):
@@ -29,19 +27,6 @@ def valid_id(value):
 
 def image_mime(data):
     return "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
-
-
-def snapshot_display(result, size, alignment):
-    board = result.get("board_snapshot")
-    layout = result.get("board_layout")
-    if layout is None and alignment and board and board.get("tiles"):
-        layout = {"status": "aligned", "source": "file_calibration", "tiles": board["tiles"],
-                  "edges": alignment["edges"], "intersections": alignment["vertices"]}
-    return {"preset": "read", "size": result["frame_size"] or size, "region": "auto",
-            "zones": {key: value["frame_xyxy"] for key, value in result["zones"].items()},
-            "hex_layout": layout, "board": board, "map": board_map_geometry(),
-            "alignment": alignment, "detector": result if "weights" in result else None,
-            "tray_region": result.get("tray_location_status", "skip")}
 
 
 @dataclass
@@ -179,10 +164,9 @@ class Studio:
         if available is None:
             available = {f"{item['id']}@{item['version']}" for item in self.pipelines()}
         historical = key not in available
-        historical = historical or bool(request and {"calibration", "review", "player_colors"} & request.keys())
         return {"historical": historical,
                 "replayable": not historical and summary["workflow"] == "image"
-                and (summary["phase"] == "standalone" or summary["batch"] == self.batch_id)}
+                and summary["phase"] in PHASES and summary["batch"] == self.batch_id}
 
     def batch_status(self):
         return {"batch": self.batch_id, "players": self.players, "setup": self.setup, "opening": self.opening}
@@ -256,7 +240,7 @@ class Studio:
 
         run_id = uuid4().hex
         issue = issue or run.issue
-        batch = self.batch_id if workflow == "image" and phase != "standalone" else None
+        batch = self.batch_id if workflow == "image" else None
         if batch:
             if self.image_workspace is None:
                 self.scratch.mkdir(parents=True, exist_ok=True)
@@ -281,8 +265,7 @@ class Studio:
                 "visible_locations": sum(value == "visible" for value in visibility.values()),
                 "total_locations": len(visibility) if visibility else None,
             }
-        display = (snapshot_display(result, image_size(image), run.evidence.get("alignment"))
-                   if "frame_size" in result else dict(result))
+        display = dict(result)
 
         def save_mask(mask, key):
             if not re.fullmatch(r"[a-z_]+", key):
@@ -305,7 +288,7 @@ class Studio:
                 if not reference.is_file():
                     atomic_write(reference, value)
                 display[key] = f"/api/studio/setup-image?sha256={image_hash}"
-            elif key != "alignment":
+            else:
                 display[key] = save_mask(value, key)
         payload = {"summary": summary, "result": result, "display": display, "provenance": run.provenance,
                    "issue": issue, "request": request, "image_url": f"/api/studio/image?id={run_id}"}
@@ -314,24 +297,20 @@ class Studio:
         return payload
 
     def inspect_image(self, image, request, options):
-        context = None
         phase = request["phase"]
         if phase not in PHASES:
             raise ValueError("Choose a supported image phase.")
         pipeline = load_definition(request["pipeline"], self.definitions_root)
-        is_game = pipeline["reader"] == "game.Game.inspect"
-        if is_game != (phase != "standalone"):
+        if pipeline["reader"] != "game.Game.inspect":
             raise ValueError("Choose a photo game pipeline for Board Setup, Opening Complete, or In Play.")
-        if is_game:
-            context = self.game_context(phase)
-            if phase == "setup":
-                players = int(request.get("players", self.players))
-                context = replace(context, players=players)
-            options = {**options, "players": context.players}
+        context = self.game_context(phase)
+        if phase == "setup":
+            players = int(request.get("players", self.players))
+            context = replace(context, players=players)
+        options = {**options, "players": context.players}
         run = run_frame(pipeline, image, context=context, options=options,
-                        observation={**STILL_TIME, "sequence": self.image_sequence} if is_game else None)
-        if is_game:
-            self.image_sequence += 1
+                        observation={**STILL_TIME, "sequence": self.image_sequence})
+        self.image_sequence += 1
         item = self.save_run(run, image, request["name"], "image", phase,
                              request={**request, "pipeline": f"{pipeline['id']}@{pipeline['version']}"})
         if phase == "gameplay":

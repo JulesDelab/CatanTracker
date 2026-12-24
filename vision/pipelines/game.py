@@ -88,11 +88,6 @@ class Game:
             return "gameplay"
         return "opening" if self.reference is not None else "setup"
 
-    def status(self):
-        return {"id": self.id, "players": self.players, "stage": self.stage,
-                "colors": list(self.palette["colors"]) if self.palette else [],
-                "setup_url": f"/api/game/reference?game={self.id}" if self.reference is not None else None}
-
     def inspect(self, image, *, weights=None, number_templates=None, orientation=0, observation=None, evidence=None,
                 foreground_threshold=28, relative_colors=False):
         observation = observation if observation is not None else {**STILL_TIME, "sequence": self.sequence}

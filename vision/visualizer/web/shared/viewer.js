@@ -278,7 +278,7 @@ function layoutStage() {
     return;
   }
   const groups = layout.color_groups;
-  const method = groups ? "Board-relative colors" : {setup_photo: "Aligned to Board Setup", file_calibration: "Aligned to file calibration"}[layout.source]
+  const method = groups ? "Board-relative colors" : {setup_photo: "Aligned to Board Setup"}[layout.source]
     ?? "Board outline and tile color";
   const readings = [["Method", method], ["Terrain recognized", `${countTerrain(layout)} of ${layout.tiles.length}`]];
   if (layout.refined_corners) readings.push(["Refined perimeter corners", String(layout.refined_corners)]);
@@ -344,7 +344,7 @@ function piecesStage() {
   const unknownTypes = board.buildings.filter(piece => !piece.type).length;
   const colorStatus = board.player_color_status === "locked"
     ? `Locked · ${Object.keys(board.player_palette.colors).join(", ")}`
-    : ({single_photo: "Single photo · blue, red, orange", legacy: "Development color masks"}[board.player_color_status]
+    : ({single_photo: "Single photo · blue, red, orange"}[board.player_color_status]
       ?? "Awaiting opening placements");
   if (board.player_color_status === "single_photo") describe("Use Opening Complete in the game photo workflow to learn the player colors.");
   describe("Unlisted locations are unknown. Building candidates can have an unknown type.");

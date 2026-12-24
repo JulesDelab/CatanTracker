@@ -605,15 +605,9 @@ const editorOptions = {
   "photo.inspect": [
     ["preset", "Preset", ["find", "layout", "read"], "read"],
     ["region", "Board region", ["auto", "full"], "auto"],
-    ["legacy_piece_colors", "Use legacy piece masks", null, false],
     ["find_tray", "Find tray", null, false],
   ],
   "game.Game.inspect": [["players", "Players", [3, 4], 4]],
-  "snapshot.read_snapshot": [
-    ["locate_board", "Locate board", null, false], ["locate_tray", "Locate tray", null, false],
-    ["read_pieces", "Read pieces", null, false], ["read_hexes", "Read hexes", null, false],
-    ["legacy_piece_colors", "Use legacy piece masks", null, false],
-  ],
 };
 
 function renderPipelineEditor(definition) {

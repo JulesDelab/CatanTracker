@@ -6,11 +6,10 @@ import re
 from shutil import copyfile
 
 from ..reporting.artifacts import scratch_directory
-from ..training.split import assign_games
 from . import portable
 from .annotations import label_path, materialize_pending, parse_yolo, revisions
 from .assets import image_id, image_path, model_config, selected_image, workspace_for
-from .catalog import CLASSES, CLASS_MAP, LEGACY_SET, SPLITS, frame_origins, frame_rows, now, sha256, transaction
+from .catalog import CLASSES, CLASS_MAP, LEGACY_SET, frame_origins, frame_rows, now, sha256, transaction
 
 
 def export_directory(db, model, version):
@@ -24,9 +23,8 @@ def export_directory(db, model, version):
     return previous
 
 
-def export_model(db, model, version, *, train_percent=None, seed=42):
-    return export_dataset(db, export_directory(db, model, version), model=model,
-                          train_percent=train_percent, seed=seed)
+def export_model(db, model, version, *, destination=None):
+    return export_dataset(db, destination or export_directory(db, model, version), model=model)
 
 
 def eligible(db, annotation_set, model, classes=CLASSES):
@@ -55,7 +53,7 @@ def eligible(db, annotation_set, model, classes=CLASSES):
         yield row, revision, path
 
 
-def export_dataset(db, destination, *, model=None, train_percent=None, seed=42):
+def export_dataset(db, destination, *, model=None):
     from ..training.runtime import checked_dataset
 
     annotation_set = model_config(model)["annotation_set"] if model else LEGACY_SET
@@ -69,21 +67,17 @@ def export_dataset(db, destination, *, model=None, train_percent=None, seed=42):
         if destination.exists():
             raise ValueError("Export destination already exists; choose a new version directory")
         inputs = [(dict(row), revision, path) for row, revision, path in eligible(db, annotation_set, model, classes)]
-        assign_games([row for row, _, _ in inputs], train_percent, seed)
-        splits = {name: sum(row["split"] == name for row, _, _ in inputs) for name in SPLITS}
-        for split in ("train", "val"):
-            if not splits[split]:
-                raise ValueError(f"No reviewed, approved {split} images; unlabelled images cannot become negatives")
+        if not inputs:
+            raise ValueError("No reviewed, approved images; unlabelled images cannot become negatives")
         destination.parent.mkdir(parents=True, exist_ok=True)
         with scratch_directory(destination.parent, ".export-") as scratch:
             staging = scratch / "dataset"
             staging.mkdir()
             items = []
             for row, revision, source in inputs:
-                split = row["split"]
                 stem = image_id(row["id"])
-                image = staging / "images" / split / (stem + source.suffix.lower())
-                label = staging / "labels" / split / (stem + ".txt")
+                image = staging / "images" / "all" / (stem + source.suffix.lower())
+                label = staging / "labels" / "all" / (stem + ".txt")
                 image.parent.mkdir(parents=True, exist_ok=True)
                 label.parent.mkdir(parents=True, exist_ok=True)
                 copyfile(source, image)
@@ -100,25 +94,16 @@ def export_dataset(db, destination, *, model=None, train_percent=None, seed=42):
                 if dataset:
                     item["attributes"] = portable.attributes_for(db, revision["id"])
                 items.append(item)
-            config = {"path": str(staging), "train": "images/train", "val": "images/val",
-                      "names": dict(enumerate(classes))}
-            if splits["test"]:
-                config["test"] = "images/test"
-            yaml = staging / "data.yaml"
-            yaml.write_text(json.dumps(config, indent=2), encoding="utf-8")
             manifest = {"schema_version": 2, "created_at": now(), "classes": classes, "model": model,
-                        "train_percent": train_percent, "split_seed": seed,
                         "annotation_set": annotation_set, "class_map_version": mapping, "frames": items}
             if dataset:
                 manifest["dataset"] = dataset
             (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-            checked_dataset(yaml)
-            config["path"] = str(destination)
-            yaml.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            checked_dataset(staging / "manifest.json")
             staging.rename(destination)
             try:
-                checked_dataset(destination / "data.yaml")
+                checked_dataset(destination / "manifest.json")
             except BaseException:
                 destination.rename(staging)
                 raise
-    return {"dataset": str(destination / "data.yaml"), "frames": len(inputs), "by_split": splits}
+    return {"dataset": str(destination / "manifest.json"), "frames": len(inputs)}

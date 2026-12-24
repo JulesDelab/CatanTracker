@@ -85,16 +85,16 @@
               <option value="files">Upload files</option>
             </select>
           </label>
-          <label>Physical game <select id="board-source"></select></label>
-          <label id="game-field">Game name <input id="board-game" required maxlength="100" placeholder="Friday game 1"></label>
+          <label><span id="board-source-label">Physical game</span> <select id="board-source"></select></label>
+          <label id="game-field"><span id="board-group-label">Game name</span> <input id="board-game" required maxlength="100" placeholder="Friday game 1"></label>
           <label id="board-files-field">Board photos <input id="board-files" type="file" accept="image/png,image/jpeg,.jpg,.jpeg,.png" multiple required></label>
           <button id="board-add" class="primary" type="submit">Add images</button>
         </form>
         <div class="inline-controls" id="board-handoff" hidden>
           <img id="board-preview" width="96" alt="Inspected board photo">
-          <p class="muted">Add this photo to copy the original and its available Setup and opening references into the selected game.</p>
+          <p class="muted" id="board-handoff-info">Add this photo to copy the original and its available Setup and opening references into the selected game.</p>
         </div>
-        <p id="board-files-help" class="muted">Choose PNG or JPEG files from one game. Keep its Setup and later photos together. Choose the training split at export or in Colab.</p>
+        <p id="board-files-help" class="muted">Choose PNG or JPEG files from one game. Keep its Setup and later photos together. The notebook splits games during training.</p>
         <p id="board-storage" class="muted"></p>
         <p id="board-status" role="status" hidden></p>
       </section>
@@ -126,11 +126,10 @@
 
         </details>
         <details id="source-registration">
-          <summary>Register a local game source</summary>
+          <summary id="source-registration-title">Register a local game source</summary>
           <form id="source-form" class="fields">
             <label>Source ID <input name="id" required></label>
-            <label>Physical game group <input name="group" required></label>
-            <label>Catalog default <select name="split"><option value="train">Training pool</option><option value="val">Validation</option><option value="test">Held-out test</option></select></label>
+            <label><span id="source-group-label">Physical game group</span> <input name="group" required></label>
             <label>Local source identifier <input name="locator" required></label>
             <label>Title <input name="title" required></label>
             <label>Provenance <input name="provenance" required></label>
@@ -146,7 +145,7 @@
         <p id="calibration-help" class="muted">Use a clear board before placements for Setup. Opening Complete is only needed for piece suggestions.</p>
         <div class="fields">
           <label>Pipeline <select id="proposal-pipeline"></select></label>
-          <label>Players <select id="calibration-players"><option value="4">4</option><option value="3">3</option></select></label>
+          <label id="calibration-players-field">Players <select id="calibration-players"><option value="4">4</option><option value="3">3</option></select></label>
           <button type="button" id="dataset-setup">Preview as Board Setup</button>
           <button type="button" id="dataset-start">Preview as Opening Complete</button>
           <button type="button" id="suggest-grid" class="primary" hidden>Suggest piece labels</button>
@@ -265,22 +264,13 @@
       <section class="panel work-panel" id="export-panel" hidden>
         <details id="export-options">
           <summary>Export dataset</summary>
+          <p class="muted">Train in Google Colab: first MobileNet for numbers, then the piece CNN, then YOLO26n for pieces.</p>
           <p class="muted" id="export-model"></p>
-          <div class="fields">
-            <label>Training split <select id="split-mode">
-              <option value="percent">Percentage of games</option>
-              <option value="assigned">Keep game assignments</option>
-            </select></label>
-            <label id="percent-field">Train (%) <input form="export-form" id="train-percent" type="number" min="1" max="99" value="80" required></label>
-            <label id="seed-field">Split seed <input form="export-form" id="split-seed" type="number" min="0" max="2147483647" value="42" required></label>
-          </div>
-          <p class="muted" id="split-summary" aria-live="polite"></p>
           <form id="export-form" class="fields">
             <label>Export version <input id="export-version" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}" placeholder="v1" required></label>
-            <label class="inline-check"><input id="export-colab" type="checkbox" checked> Prepare Google Colab notebook and ZIP</label>
-            <button class="primary" type="submit">Export dataset</button>
+            <button class="primary" type="submit">Export dataset ZIP</button>
           </form>
-          <p class="muted">Colab files stay on this computer. The ZIP includes training and validation data only. Upload the notebook first, then choose the ZIP when prompted.</p>
+          <p class="muted">The ZIP includes all reviewed examples. In Colab, open the reusable notebook for your model, upload the ZIP and choose the training split there.</p>
           <p id="export-result" class="muted" aria-live="polite" hidden></p>
         </details>
       </section>

@@ -11,7 +11,8 @@ from unittest.mock import patch
 from vision.labeling.annotations import import_external, import_revision, label_path, revisions, save_review
 from vision.labeling.assets import image_path, select_image, selected_image
 from vision.labeling.catalog import (
-    LEGACY_SET, SCHEMA, add_frame, add_source, connect, frame_origins, sha256, status,
+    LEGACY_SET, SCHEMA, MIGRATION, FRAME_ORIGINS, PROPOSALS, GRID_REVIEWS, CROP_WORKFLOWS,
+    add_frame, add_source, connect, frame_origins, sha256, status,
 )
 from vision.labeling.export import export_model
 from vision.labeling.predictions import save_predictions
@@ -27,8 +28,8 @@ class ModelWorkspaceTests(unittest.TestCase):
         self.folder = Path(self.temp.name)
         self.db = connect(self.folder / "catalog.sqlite3")
         self.addCleanup(self.db.close)
-        for source, split in (("a", "train"), ("b", "val")):
-            add_source(self.db, source, f"game-{source}", split, "local", f"local:{source}",
+        for source in ("a", "b"):
+            add_source(self.db, source, f"game-{source}", "local", f"local:{source}",
                        f"Game {source}", "Generated fixture", "Local verification")
 
     def frame(self, source, color):
@@ -51,8 +52,8 @@ class ModelWorkspaceTests(unittest.TestCase):
         sample.unlink()
         self.assertEqual(select_image(self.db, train)["sha256"], source_hash)
         empty = save_review(self.db, val, "", "A", allow_empty=True, model="yolo26n")
-        with self.assertRaisesRegex(ValueError, "val images"):
-            export_model(self.db, "yolo11n", "missing-val")
+        single = export_model(self.db, "yolo11n", "single-game")
+        self.assertEqual(single["frames"], 1)
         imported = import_revision(self.db, val, "yolo11n", empty, "B")
         image = select_image(self.db, suggestion)
         for model in ("yolo26n", "yolo11n"):
@@ -64,14 +65,14 @@ class ModelWorkspaceTests(unittest.TestCase):
             report = export_model(self.db, model, "version-1")
             dataset = Path(report["dataset"])
             self.assertEqual(checked_dataset(dataset), dataset)
-            manifest_path = dataset.parent / "manifest.json"
+            manifest_path = dataset
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             first, second = manifest["frames"]
             self.assertEqual((first["id"], first["annotation_revision"], first["annotation_set"]), (train, latest, model))
             self.assertEqual((first["path"], first["sha256"]), (str(sample), source_hash))
             self.assertEqual((second["id"], second["reviewed_empty"]), (val, True))
             self.assertEqual(second["source_revision"], empty if model == "yolo11n" else None)
-            label = dataset.parent / "labels" / "train" / f"{first['image_id']}.txt"
+            label = dataset.parent / "labels" / "all" / f"{first['image_id']}.txt"
             exported = label.read_text().split()
             self.assertEqual(exported[0], label_class)
             self.assertEqual(exported, label_path(self.db, train, model).read_text().split())
@@ -79,9 +80,9 @@ class ModelWorkspaceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "label changed"):
                 checked_dataset(dataset)
             label.write_bytes(label_path(self.db, train, model).read_bytes())
-            second["group_id"] = first["group_id"]
+            manifest["frames"].append(first)
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "split leakage"):
+            with self.assertRaisesRegex(ValueError, "Duplicate image"):
                 checked_dataset(dataset)
         self.assertEqual([row["id"] for row in revisions(self.db, train, "yolo26n")], [corrected, early])
         self.assertEqual([row["id"] for row in revisions(self.db, val, "yolo11n")], [imported])
@@ -147,14 +148,37 @@ class ModelWorkspaceTests(unittest.TestCase):
                         legacy.executemany("INSERT INTO annotation_revisions VALUES (?,42,?,?,?,'then')",
                                            [(11, "0 .5 .5 .2 .2\n", "Lu", "old"), (17, "", "Iz", "cleared")])
             with closing(connect(path)) as migrated:
-                self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 6)
+                self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertEqual([row["name"] for row in migrated.execute("PRAGMA table_info(game_groups)")], ["id"])
                 self.assertEqual(status(migrated)["images"], int(populate))
                 self.assertEqual(len(revisions(migrated, 42, "yolo11n")), 0)
                 history = revisions(migrated, 42, LEGACY_SET)
                 if populate:
+                    self.assertEqual(migrated.execute("SELECT group_id FROM sources WHERE id='legacy'").fetchone()[0], "game")
                     self.assertEqual([(row["id"], row["reviewer"], row["reviewed_empty"]) for row in history],
                                      [(17, "Iz", 1), (11, "Lu", 0)])
                     self.assertEqual(frame_origins(migrated, 42)[0]["path"], str(source))
                     self.assertEqual(select_image(migrated, 42)["sha256"], sha256(source))
                 else:
                     self.assertFalse(history)
+
+    def test_version_six_migration_preserves_game_and_setup_review(self):
+        path = self.folder / "version-six.sqlite3"
+        source = png(self.folder / "setup.png", (10, 20, 30))
+        with closing(sqlite3.connect(path)) as old:
+            old.executescript("".join((SCHEMA, MIGRATION, FRAME_ORIGINS, PROPOSALS, GRID_REVIEWS, CROP_WORKFLOWS)))
+            with old:
+                old.execute("INSERT INTO game_groups VALUES ('game','val')")
+                old.execute("INSERT INTO sources VALUES ('source','game','local','local:source','title','p','r','then')")
+                old.execute("INSERT INTO frames(id,source_id,path,sha256,time_basis,created_at) "
+                            "VALUES (1,'source',?,?,'provided','then')", (str(source), sha256(source)))
+                old.execute("INSERT INTO dataset_game_references VALUES ('source','setup-id',NULL)")
+                old.execute("INSERT INTO grid_projections VALUES (1,'setup-id','{}')")
+                old.execute("INSERT INTO grid_revisions(frame_id,setup_run,labels,reviewer,notes,created_at,workflow) "
+                            "VALUES (1,'setup-id','{}','reviewer','','then','number-tokens')")
+        with closing(connect(path)) as migrated:
+            self.assertEqual(migrated.execute("SELECT group_id FROM sources WHERE id='source'").fetchone()[0], "game")
+            self.assertEqual(migrated.execute("SELECT setup_run FROM dataset_game_references").fetchone()[0], "setup-id")
+            self.assertEqual(migrated.execute("SELECT setup_run FROM grid_revisions").fetchone()[0], "setup-id")
+            self.assertEqual([row["name"] for row in migrated.execute("PRAGMA table_info(game_groups)")], ["id"])
+            self.assertFalse(migrated.execute("PRAGMA foreign_key_check").fetchall())

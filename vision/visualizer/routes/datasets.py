@@ -8,9 +8,9 @@ from uuid import uuid4
 from ...labeling.annotations import materialize_pending, revisions, save_review
 from ...labeling.assets import image_id, model_config, review_image, select_image
 from ...labeling.catalog import add_media, add_source, connect, frame_rows, sha256, transaction
-from ...labeling.export import export_model
+from ...labeling.export import export_directory, export_model
 from ...labeling import boards, dictionary, grid, portable
-from ...reporting.artifacts import atomic_write
+from ...reporting.artifacts import atomic_write, scratch_directory
 from ...recordings import Recording, register_frame
 from .dataset_proposals import (current_proposals, dataset_proposal_action, input_frame, proposal_review,
                                 references, store_references)
@@ -26,8 +26,7 @@ def dataset_data(db, config):
             "frames": [{**dict(row), "image_id": image_id(row["id"]),
                         "board_file": photos[row["id"]]} for row in frame_rows(db)],
             "sources": [dict(row) for row in db.execute(
-                "SELECT s.id,s.title,s.group_id,g.split FROM sources s JOIN game_groups g ON g.id=s.group_id "
-                "ORDER BY s.id")],
+                "SELECT id,title,group_id FROM sources ORDER BY id")],
             "media": [dict(row) for row in db.execute(
                 "SELECT id,source_id,path,source_start_seconds FROM media ORDER BY id")],
             "calibrations": {row["source_id"]: {"setup_run": row["setup_run"], "start_run": row["start_run"]}
@@ -181,24 +180,31 @@ def dataset_post(server, kind, data, *, image=None):
                 setup = item["id"]
             if item["id"] == studio.opening:
                 opening = item["id"]
+            if config["task"] == "number":
+                opening = None
             source = data.get("source")
             current = references(db, source) if source else {}
             if setup and current and (current["setup_run"] != setup or
                                      (opening and current["start_run"] not in (None, opening))):
-                raise ValueError("This game uses different markers. Review its references before importing.")
-            result = boards.import_board(db, studio.source(item["id"]), source=source, game=data.get("game"))
+                raise ValueError("This source uses different markers. Review its references before importing.")
+            result = boards.import_board(db, studio.source(item["id"]), source=source,
+                                         game=data.get("game"), setup=data.get("setup"))
             if setup:
                 portable.keep_runs(db, studio, setup, opening)
-                store_references(db, result["source"], setup, opening or current.get("start_run"))
+                start = None if config["task"] == "number" else opening or current.get("start_run")
+                store_references(db, result["source"], setup, start)
                 boards.write_labels(db)
             return result
         if kind == "/upload":
-            return boards.import_board(db, image, source=data.get("source"), game=data.get("game"))
+            return boards.import_board(db, image, source=data.get("source"),
+                                       game=data.get("game"), setup=data.get("setup"))
         if kind == "/csv":
             boards.write_labels(db)
             return {"file": str(boards.csv_path(db))}
         if kind == "/source":
-            add_source(db, data["id"], data["group"], data["split"], "local", data["locator"],
+            if data.keys() - {"catalog", "id", "group", "locator", "title", "provenance", "reuse_notes"}:
+                raise ValueError("Source registration accepts identity and provenance fields only.")
+            add_source(db, data["id"], data["group"], "local", data["locator"],
                        data["title"], data["provenance"], data["reuse_notes"])
             return dataset_data(db, config)
         if kind == "/recording":
@@ -220,14 +226,29 @@ def dataset_post(server, kind, data, *, image=None):
             image = select_image(db, frame_id)
             return {"frame": frame_id, "image_id": image["image_id"]}
         if kind == "/export":
+            from ...training.dataset_zip import prepare_dataset_zip
+
+            if data.keys() - {"catalog", "model", "version"}:
+                raise ValueError("Export accepts only a dataset, model and version.")
             model = data["model"]
-            split = dict(train_percent=data.get("train_percent"), seed=data.get("split_seed", 42))
-            export = (grid.export_grid(db, data["version"], model, **split) if model in grid.WORKFLOWS
-                      else export_model(db, model, data["version"], **split))
-            if data.get("colab") is True:
-                from ...training.colab import prepare_colab
-                export.update(prepare_colab(Path(export["dataset"]).parent))
-            return export
+            version = data["version"]
+            target = export_directory(db, model, version)
+            if target.exists():
+                raise ValueError("That export version already exists.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with scratch_directory(target.parent, ".training-export-") as scratch:
+                staging = scratch / "dataset"
+                if model in grid.WORKFLOWS:
+                    grid.export_grid(db, version, model, destination=staging)
+                else:
+                    export_model(db, model, version, destination=staging)
+                package = prepare_dataset_zip(staging)
+                output = scratch / "output"
+                output.mkdir()
+                archive_name = f"{model}-{version}.zip"
+                Path(package["archive"]).rename(output / archive_name)
+                output.rename(target)
+            return {**package, "archive": str(target / archive_name)}
         frame_id = data["frame"]
         if type(frame_id) is not int:
             raise ValueError("Choose a frame.")

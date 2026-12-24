@@ -111,15 +111,20 @@ def dataset_proposal_action(server, db, kind, data, frame_id, config):
         raise ValueError("Choose a dataset image.")
     source = frame["source_id"]
     calibration = references(db, source)
+    numbers = config["task"] == "number"
     if kind == "/marker":
         phase = data["phase"]
         if phase not in {"setup", "start"}:
             raise ValueError("Choose Board Setup or Opening Complete.")
+        if numbers and phase != "setup":
+            raise ValueError("Number labeling only uses Board Setup.")
         return {"preview": inspect_frame(server, db, frame, data, calibration, phase)}
     if kind == "/accept-marker":
         item = studio.result(data["id"])
         original = item["request"]
         phase = item["summary"]["phase"]
+        if numbers and phase != "setup":
+            raise ValueError("Number labeling only uses Board Setup.")
         if (item["summary"]["workflow"] != "dataset" or item["issue"] or phase not in {"setup", "start"}
                 or original["catalog"] != data["catalog"] or original["source"] != source
                 or original["frame"] != frame_id):
@@ -148,9 +153,10 @@ def dataset_proposal_action(server, db, kind, data, frame_id, config):
                 raise ValueError("Select an image from that recording first.")
             setup, start = video.setup_result, video.start_result
         else:
-            setup, start = studio.setup, studio.opening
-            if not setup or not start:
-                raise ValueError("Accept Board Setup and Opening Complete in Image Processing first.")
+            setup, start = studio.setup, None if numbers else studio.opening
+            if not setup or (not numbers and not start):
+                required = "Board Setup" if numbers else "Board Setup and Opening Complete"
+                raise ValueError(f"Accept {required} in Image Processing first.")
         studio.saved_game(setup, start)
         portable.keep_runs(db, studio, setup, start)
         return {"calibration": store_references(db, source, setup, start)}

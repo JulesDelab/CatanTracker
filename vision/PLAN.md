@@ -2,7 +2,7 @@
 
 For current controls and limitations, start with [Using vision](README.md). This plan covers the experiments and acceptance checks for live play. Use existing local inputs and defer downloads of packages, checkpoints and footage.
 
-**Next decision** — Measure the current board readers on a [fresh recording](#fresh-recording-acceptance). Compare [number readers](#number-recognition-at-setup) and [piece readers](#grid-based-classification-vs-yolo) using separate validation games before choosing models for [live integration](#first-implementation-from-one-camera).
+**Next decision** — Measure the current board readers on a [fresh recording](#fresh-recording-acceptance). Train in Google Colab in this order: MobileNet for numbers, the custom CNN for pieces, and YOLO26n for pieces. Compare with existing readers on separate validation games before choosing models for [live integration](#first-implementation-from-one-camera). Training does not run locally.
 
 ## Objective
 
@@ -12,12 +12,12 @@ Vision publishes board observations, throw episodes, and gaps in what the camera
 
 ## Hybrid recognition plan
 
-Use classical computer vision for board geometry, alignment, visibility and player colors. Evaluate [three number readers](#number-recognition-at-setup) during Setup and compare [grid-based classification against YOLO](#grid-based-classification-vs-yolo) during play. Keep the dice tray on its own schedule and infer changes from timed observations in code.
+Use classical computer vision for board geometry, alignment, visibility and player colors. Evaluate [MobileNet and the existing number reader](#number-recognition-at-setup) during Setup and compare [grid-based classification against YOLO](#grid-based-classification-vs-yolo) during play. Keep the dice tray on its own schedule and infer changes from timed observations in code.
 
 | Task | When it runs | Output and approach to try |
 | --- | --- | --- |
 | **1. Locate the board and tray** | Setup and whenever the framing changes or alignment is lost. | Look for the blue water border around the tile center and a compact red tray silhouette. Return a full-frame bounding box for each supported region and reuse those bounds during play. |
-| **2. Read the hex layout** | Once per new board layout. Verify it if the saved map becomes uncertain. | Fit the 19-hex grid from the land outline and tile seams. Read terrain from color samples. Compare templates, pretrained OCR and fine-tuned MobileNetV3-Small on the same token locations. |
+| **2. Read the hex layout** | Once per new board layout. Verify it if the saved map becomes uncertain. | Fit the 19-hex grid from the land outline and tile seams. Read terrain from color samples. Compare templates and fine-tuned MobileNetV3-Small on the same token locations. |
 | **3. Read pieces and the robber** | At opening, after changes or occlusion, on alignment recovery and at periodic full-board checks. | Read buildings by intersection, roads by edge and the robber by tile. Compare the existing readers, a shared crop classifier and a board-crop detector. Use the same opening palette to assign player color where supported. |
 | **4. Read the dice** | For each distinct throw, once the dice settle. | Locate each die in the tray crop and return its top face from 1 to 6. Try pip counting and test a die-crop classifier if needed. The live tray branch tracks motion between these reads to distinguish throws. |
 
@@ -26,7 +26,7 @@ Use classical computer vision for board geometry, alignment, visibility and play
 | Step | Work | Output / exit check |
 | --- | --- | --- |
 | V1 | Record representative sessions with the hardware setup | Readable examples and an observability map including occlusion and information outside view |
-| V2 | Review board locations and matching boxes, real rolls, board changes and capture failures after recording | Independent labels split by game, with no player logging during capture |
+| V2 | Review board locations and matching boxes, real rolls, board changes and capture failures after recording | Independent labels grouped by game, with no player logging during capture |
 | V3 | [Compare the baseline, grid classifier and YOLO](#grid-based-classification-vs-yolo), then connect shortlisted readers and live throw detection | Paired board results, timed board states and distinct throw episodes |
 | V4 | Separate supported, ambiguous and missing evidence | Useful automatic events plus explicit unresolved intervals |
 | V5 | Select the reader on validation replays and verify it on independent recordings and a live tabletop run | Pre-roll board accuracy and coverage, event precision and recall, value errors and recognition latency |
@@ -48,12 +48,11 @@ Read the whole printed value on each of the 18 numbered tiles. The ten possible 
 | Reader | How to run the experiment |
 | --- | --- |
 | Existing template matching | Keep the circle-centered replay bank, digit masks, rotation search, pip evidence and current acceptance thresholds. Save the direct reading and match evidence at export. |
-| Pretrained OCR | Run Tesseract with English weights, digits only, on four orientations of each crop. Reject invalid values, low confidence and ties. Keep the weights fixed. |
 | Fine-tuned MobileNetV3-Small | Start from ImageNet weights, replace the classifier with ten outputs and fine-tune on reviewed RGB crops. Augment rotation and lighting on training images only. |
 
-1. **Label once.** Use [Number tokens](visualizer/README.md#number-tokens) in Dataset. Split by physical game before sampling. Keep the 2026 championship game used to build the replay bank in training only. Include different boards, orientations, lighting and print wear. Keep a fresh physical game for final acceptance.
-2. **Compare the same observations.** Freeze Setup registration and tile IDs. The baseline uses the native image at each projected center. OCR and MobileNet share the exported RGB crop of that region. The [Colab notebook](training/README.md#google-colab) joins all three validation readings by sample. Compare direct predictions before any inventory-based correction.
-3. **Decide on validation games.** Count correct, incorrect and unknown readings per reader. Check 6 versus 9 and double digits separately. Review per-game results so repeated frames from one board do not dominate. Favor fewer wrong readings, then more supported values. Keep templates if results are close.
+1. **Label once.** Use [Number tokens](visualizer/README.md#number-tokens) in Dataset. Group crops by accepted board setup; the notebook splits those groups during training. The 2026 championship game used to build the replay bank cannot provide an independent template-reader test. Include different boards, orientations, lighting and print wear. Keep a fresh board setup in a separate dataset for final acceptance.
+2. **Compare the same observations.** Freeze Setup registration and tile IDs. The baseline uses the native image at each projected center. MobileNet uses the exported RGB crop of that region. The [Colab notebook](training/README.md#google-colab) joins both validation readings by sample. Compare direct predictions before any inventory-based correction.
+3. **Decide on validation setups.** Count correct, incorrect and unknown readings per reader. Check 6 versus 9 and double digits separately. Review per-setup results so repeated frames from one board do not dominate. Favor fewer wrong readings, then more supported values. Keep templates if results are close.
 4. **Confirm on the intended camera.** Freeze thresholds and evaluate complete Setup frames on held-out games. Count missing crops and alignment failures. Report fully correct 18-token boards, unknown tiles, unsupported claims on occluded sites, and time to a usable layout on the PC. Keep inventory inference separate. These full-board checks follow the crop experiment.
 
 ### Grid-based classification vs YOLO
@@ -78,7 +77,7 @@ All readers report the same location ID, capture time, visibility, observed clas
 
 #### Prepare one comparison set
 
-1. Split by physical game before extracting frames or crops. Keep all views of a game together. Include sparse openings, crowded boards, adjacent pieces of similar color, off-center pieces, glare, hand occlusion and camera shifts. Keep continuous clips for timing and recovery tests.
+1. Record physical-game groups for the frames and crops; split by game in the notebook before training or augmentation. Include sparse openings, crowded boards, adjacent pieces of similar color, off-center pieces, glare, hand occlusion and camera shifts. Keep continuous clips for timing and recovery tests.
 2. Independently review each sampled frame against the Setup IDs. Record visible occupancy, type, color, verified empty sites and unreadable locations. Review boxes for the same objects for YOLO training. Keep obscured or unreviewed sites out of supervised crop labels. Include hard negatives such as empty vertices beside roads.
 3. Derive both training sets from the same reviewed games and frames. Store location labels separately from the [seven-class YOLO format](labeling/ANNOTATION.md). Use its existing class IDs and filter predictions to the four piece classes. Record source frames, label revisions, crop settings, weights and pipeline versions for replay.
 
@@ -117,14 +116,14 @@ Automatic replay uses a [bundled bank](data/defaults/calibration/replay-number-t
 
 ### Building-template bank
 
-Grid CNN labels and YOLO boxes do not create silhouette templates. The [building reader](board/pieces/buildings.py) currently loads a manually prepared version 1 JSON sample list through the [snapshot tool](snapshot.py) with `--building-templates` or through the Python runner. There is no building-bank generator or visualizer selector.
+Grid CNN labels and YOLO boxes do not create silhouette templates. There is no building-bank generator, reader or visualizer selector.
 
 - **Proposed controls** let a reviewer pick isolated, known settlements and cities in full-resolution training photos from the same physical set. Use the projected intersection and scale as defaults. Confirm each sample's image, type, color, center (`frame_xy`) and neighboring tile-center distance (`tile_width`) in pixels. Preview the extracted silhouette and save a reusable bank.
 - **Check** that both types have a readable sample. Test rotations, lighting, scale and nearby roads on held-out games. Keep clipped, ambiguous or conflicting type evidence unresolved. Compare against current size and detector evidence before adding this option to game tracking. The [2025 review](tests/fixtures/championship-2025/mid-review.json) leaves building types unknown.
 
 ### Other developer controls
 
-Exact manual board and tray rectangles for a still, standalone JSON and HTML reports, optional provenance output and detector device, size and confidence overrides remain available through the [snapshot interface](pipelines/snapshot_cli.py). Dataset's recording crop selects training pixels only. Consider adding region editing and downloadable reports if repeated framing checks need them. Keep batch automation and runtime tuning in developer tools.
+Dataset's recording crop selects training pixels only. Consider adding region editing and downloadable reports if repeated framing checks need them. Keep batch automation and runtime tuning in developer tools.
 
 The local server currently needs a separate start. A desktop launcher could start it and open the browser. Dataset prepares files for training and checkpoint evaluation outside the visualizer. **Compare runs** currently varies a foreground threshold. A paired grid CNN versus YOLO evaluation still needs location matching and scoring across the same games.
 
@@ -240,13 +239,13 @@ The 2022 fixture screenshots are grouped by semifinal and final in the [screensh
 
 ### Prepare the comparison data
 
-Use [Dataset](visualizer/README.md#dataset) for review and [versioned exports](labeling/README.md). Start the detector experiment with YOLO26n on diverse physical games, then try setup-specific training examples. Compare YOLO11n or YOLOv8n if the first results warrant it. A CPU smoke test with random weights establishes no recognition accuracy or deployment speed.
+Use [Dataset](visualizer/README.md#dataset) for review and [versioned exports](labeling/README.md). After the number MobileNet and piece CNN, train YOLO26n on diverse physical games, then try setup-specific training examples. Train in Colab and measure recognition and deployment speed on the intended camera and host.
 
 1. Identify stable, readable board-view segments. Track camera cuts, zooms, crops, replays, overlays and missing intervals. A broadcast replay is not a fresh physical placement.
 2. Sample diverse frames for object recognition and preserve contiguous clips for event/change detection. Thousands of neighboring frames do not represent thousands of independent board situations.
 3. Label piece type/color, board locations, terrain/number tokens, robber and readable dice as required by each task. Annotate changes and uncertain intervals. Assisted labels and commentary may help, but visually check them. Raw video is not automatically ground truth.
 4. Fine-tune an existing detector where appropriate, compare against simple baselines, and keep luck calculations as deterministic, tested backend logic. The model learns what is visible. It does not need to learn the probability formula from videos.
-5. Split by game/recording source before sampling or augmentation. Keep tuning and final evaluation separate. Avoid showing the detector a broadcast score/dice overlay that provides answers unavailable at the physical table.
+5. Record game/recording groups when sampling, then split by game in the notebook before augmentation or training. Keep final evaluation games in a separate dataset. Avoid showing the detector a broadcast score/dice overlay that provides answers unavailable at the physical table.
 6. Add downsampling, blur/compression and lighting variations to training examples to test robustness. These help explore 720p conditions but do not establish actual Logitech-camera performance.
 7. Evaluate and, if necessary, adapt on separate local recordings once the physical board/camera arrangement is available. Source footage and local footage can remain complementary parts of the dataset.
 

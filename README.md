@@ -4,6 +4,8 @@ This plan coordinates the four workstreams, their handoffs, and the first tablet
 
 **Current work** — Use the [vision visualizer](vision/README.md) to check board photos and replay recordings against a shared Setup grid. Its inputs and outputs live in [Vision data](vision/data/README.md). Follow the [fresh recording checklist](vision/PLAN.md#fresh-recording-acceptance) before integrating the readers with live capture. The [vision plan](vision/PLAN.md) covers model comparisons, dice recognition and acceptance criteria.
 
+**Training priority** — Use visualizer exports and Google Colab notebooks, in order: MobileNet for printed numbers, a custom CNN for pieces, then YOLO26n for pieces. Do not train models locally.
+
 ## Purpose and interaction requirement
 
 Build a companion that observes a normal physical Catan game and automatically produces useful statistics. The primary question is **who benefited or suffered from the dice relative to what their board positions would normally produce**. Add more statistics over time. Replay is a nice-to-have, not the project's purpose or a prerequisite for statistics.

@@ -202,15 +202,15 @@ class VisualizerHttpTests(unittest.TestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                base = f"http://127.0.0.1:{server.server_port}/api/run"
+                base = f"http://127.0.0.1:{server.server_port}/api/studio/image"
                 data = bytes(3 * 1024 * 1024)
                 headers = {"Content-Type": "application/octet-stream"}
                 client = build_opener(ProxyHandler({}))
                 with self.assertRaises(HTTPError) as invalid:
-                    client.open(Request(base + "?preset=invalid", data, headers), timeout=5)
+                    client.open(Request(base + "?phase=setup&pipeline=invalid", data, headers), timeout=5)
                 with invalid.exception as response:
                     self.assertEqual(response.code, 400)
-                    self.assertIn("preset", json.load(response)["error"])
+                    self.assertIn("pipeline", json.load(response)["error"].lower())
 
                 with server.running:
                     with self.assertRaises(HTTPError) as busy:
@@ -221,6 +221,25 @@ class VisualizerHttpTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_removed_api_routes_return_not_found(self):
+        with running_server() as (_, request):
+            for path in ("/api/run", "/api/game", "/api/game/frame", "/api/game/reference"):
+                for data in (None, b"x"):
+                    with self.subTest(path=path, method="GET" if data is None else "POST"):
+                        with self.assertRaises(HTTPError) as missing:
+                            request(path, data)
+                        self.assertEqual(missing.exception.code, 404)
+
+    def test_images_reject_standalone_phase(self):
+        with TemporaryDirectory(prefix="catan-images-") as directory:
+            with running_server(workspace=Path(directory)) as (server, request):
+                query = urlencode({"phase": "standalone", "pipeline": "standalone-photo@2", "name": "photo.png"})
+                with self.assertRaises(HTTPError) as rejected:
+                    request("/api/studio/image?" + query, encode(BoardSample().image))
+                self.assertEqual(rejected.exception.code, 400)
+                self.assertIn("image phase", json.load(rejected.exception)["error"])
+                self.assertEqual(server.studio.state()["attempts"], [])
 
 
     def test_pages_and_pipeline_metadata_do_not_open_storage(self):
@@ -315,34 +334,10 @@ class VisualizerTests(unittest.TestCase):
         self.assertEqual(result["board"], {"status": "alignment_failed", "layout_source": "automatic"})
         self.assertNotIn("masks", result)
 
-    def test_tray_is_a_crop_even_with_a_checkpoint(self):
-        from PIL import Image
-
-        image = BytesIO()
-        Image.new("RGB", (300, 200)).save(image, format="PNG")
-        board, tray = [10, 10, 190, 190], [200, 50, 290, 140]
-        weights = Path("checkpoint.pt")
-        detection = {"zones": {"board": {"detections": []}}}
-
-        with patch("vision.pipelines.photo.run_detector", return_value=detection) as detector:
-            result = inspect(image.getvalue(), preset="detect", region="manual",
-                             manual_board=board, tray=tray, weights=weights)
-
-        detector.assert_called_once_with(image.getvalue(), {"board": board}, weights)
-        self.assertEqual(result["zones"], {"board": board, "tray": tray})
-        self.assertEqual(result["tray_region"], "manual")
-
-    def test_pre_cropped_tray_uses_the_image_without_running_readers(self):
+    def test_removed_photo_options_are_rejected(self):
         image = encode(BoardSample().image)
-        with (
-            patch("vision.pipelines.photo.locate_regions") as locate,
-            patch("vision.pipelines.photo.run_detector") as detector,
-        ):
-            result = inspect(image, preset="detect", region="auto", find_tray=True,
-                             full_tray=True, weights=Path("checkpoint.pt"))
-
-        locate.assert_not_called()
-        detector.assert_not_called()
-        self.assertEqual(result["zones"], {"tray": [0, 0, 620, 620]})
-        self.assertEqual(result["region"], "skip")
-        self.assertEqual(result["tray_region"], "full")
+        for options in ({"manual_board": [0, 0, 10, 10]}, {"tray": [0, 0, 10, 10]}, {"full_tray": True}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "Unsupported pipeline options"):
+                run_frame("standalone-photo@2", image, options=options)
+        with self.assertRaisesRegex(ValueError, "supported preset"):
+            run_frame("standalone-photo@2", image, options={"preset": "detect"})

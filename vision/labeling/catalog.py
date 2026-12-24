@@ -15,7 +15,6 @@ CURRENT_DB = DATA_ROOT / "labeling" / "catalog.sqlite3"
 LEGACY_SET = "legacy-catan-v1"
 CLASS_MAP = "catan-yolo-v1"
 CLASSES = ["die", "settlement", "city", "road", "robber", "number_token", "terrain_hex"]
-SPLITS = ("train", "val", "test")
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -183,6 +182,11 @@ CREATE INDEX crop_history ON grid_revisions(frame_id,setup_run,workflow,id DESC)
 PRAGMA user_version=6;
 """
 
+REMOVE_GAME_SPLIT = """
+ALTER TABLE game_groups DROP COLUMN split;
+PRAGMA user_version=7;
+"""
+
 @contextmanager
 def transaction(db):
     db.execute("BEGIN IMMEDIATE")
@@ -220,7 +224,8 @@ def connect(path=None):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     try:
-        migrations = (SCHEMA, MIGRATION, FRAME_ORIGINS, PROPOSALS, GRID_REVIEWS, CROP_WORKFLOWS)
+        migrations = (SCHEMA, MIGRATION, FRAME_ORIGINS, PROPOSALS, GRID_REVIEWS, CROP_WORKFLOWS,
+                      REMOVE_GAME_SPLIT)
         if db.execute("PRAGMA user_version").fetchone()[0] != len(migrations):
             with transaction(db):
                 version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -235,9 +240,7 @@ def connect(path=None):
     return db
 
 
-def add_source(db, source_id, group, split, kind, locator, title, provenance, reuse_notes):
-    if split not in SPLITS:
-        raise ValueError("Invalid split")
+def add_source(db, source_id, group, kind, locator, title, provenance, reuse_notes):
     for value in (source_id, group, locator, title, provenance, reuse_notes):
         if not str(value).strip():
             raise ValueError("Source identity, provenance and reuse notes must be explicit")
@@ -253,33 +256,29 @@ def add_source(db, source_id, group, split, kind, locator, title, provenance, re
             raise ValueError("Expected exactly one video ID")
         locator = "https://www.youtube.com/watch?v=" + video_ids[0]
     with nullcontext() if db.in_transaction else transaction(db):
-        existing = db.execute("SELECT split FROM game_groups WHERE id=?", (group,)).fetchone()
-        if existing and existing["split"] != split:
-            raise ValueError(f"Game group {group} already belongs to {existing['split']}; split leakage blocked")
-        db.execute("INSERT OR IGNORE INTO game_groups VALUES (?,?)", (group, split))
+        db.execute("INSERT OR IGNORE INTO game_groups(id) VALUES (?)", (group,))
         db.execute("INSERT INTO sources VALUES (?,?,?,?,?,?,?,?)", (
             source_id, group, kind, locator, title, provenance, reuse_notes, now()))
 
 
 def seed(db):
     candidates = [
-        ("catan-world-2025", "world-final-2025", "train",
+        ("catan-world-2025", "world-final-2025",
          "https://www.youtube.com/watch?v=rBDWzpjFyjs", "CATAN World Championship 2025",
          "Official CATAN channel. Description: placements 43:55; first roll 49:26; game end 2:12:19. "
          "Description checked 2026-11-16; footage NOT visually audited or downloaded."),
-        ("catan-world-2022", "world-final-2022", "val",
+        ("catan-world-2022", "world-final-2022",
          "https://www.youtube.com/watch?v=JyDJqtv4DtU", "CATAN World Championship 2022 (candidate)",
          "Candidate from existing vision plan. Metadata and visual suitability still need checking."),
     ]
-    for sid, group, split, url, title, provenance in candidates:
+    for sid, group, url, title, provenance in candidates:
         if not db.execute("SELECT 1 FROM sources WHERE id=?", (sid,)).fetchone():
-            add_source(db, sid, group, split, "youtube", url, title, provenance,
+            add_source(db, sid, group, "youtube", url, title, provenance,
                        "Not established; catalog entry only. No media acquired or redistributed.")
 
 
 def get_source(db, source_id):
-    row = db.execute("SELECT s.*,g.split FROM sources s JOIN game_groups g ON g.id=s.group_id "
-                     "WHERE s.id=?", (source_id,)).fetchone()
+    row = db.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
     if not row:
         raise ValueError(f"Unknown source: {source_id}")
     return row
@@ -358,13 +357,10 @@ def frame_origins(db, frame_id):
     return db.execute("SELECT * FROM frame_origins WHERE frame_id=? ORDER BY id", (frame_id,)).fetchall()
 
 
-def frame_rows(db, split=None, approved=False, labelled=False):
-    sql = ("SELECT f.*,s.group_id,s.kind,s.locator,g.split FROM frames f JOIN sources s ON s.id=f.source_id "
-           "JOIN game_groups g ON g.id=s.group_id WHERE 1=1")
+def frame_rows(db, approved=False, labelled=False):
+    sql = ("SELECT f.*,s.group_id,s.kind,s.locator FROM frames f JOIN sources s ON s.id=f.source_id "
+           "WHERE 1=1")
     values = []
-    if split:
-        sql += " AND g.split=?"
-        values.append(split)
     if approved:
         sql += " AND f.review='approved'"
     if labelled:
@@ -374,8 +370,7 @@ def frame_rows(db, split=None, approved=False, labelled=False):
 
 def status(db):
     return {
-        "sources": [dict(r) for r in db.execute("SELECT s.id,s.kind,s.title,s.group_id,g.split "
-                    "FROM sources s JOIN game_groups g ON g.id=s.group_id ORDER BY s.id")],
+        "sources": [dict(r) for r in db.execute("SELECT id,kind,title,group_id FROM sources ORDER BY id")],
         "media": db.execute("SELECT COUNT(*) FROM media").fetchone()[0],
         "images": db.execute("SELECT COUNT(*) FROM frames").fetchone()[0],
         "approved_images": db.execute("SELECT COUNT(*) FROM frames WHERE review='approved'").fetchone()[0],

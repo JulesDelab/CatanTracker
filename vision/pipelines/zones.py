@@ -32,6 +32,8 @@ def detect_crop(frame, box, model, class_ids, **options):
 
 
 def detect(args, image_bytes, zones, report):
+    if set(zones) != {"board"}:
+        raise ValueError("Object detection requires a board crop.")
     # Reuse the lab's local-only model loader, including its download guards.
     from ..labeling.catalog import CLASSES, sha256
     from ..training.runtime import load_model
@@ -39,7 +41,7 @@ def detect(args, image_bytes, zones, report):
     weights = args.weights.resolve(strict=True)
     model, _, ultralytics = load_model(weights, args.device, 4)
     if model.names != dict(enumerate(CLASSES)):
-        raise ValueError("The snapshot requires a checkpoint trained with the lab's Catan classes")
+        raise ValueError("Detection requires a checkpoint trained with the lab's Catan classes")
 
     import cv2
     import numpy as np
@@ -51,11 +53,8 @@ def detect(args, image_bytes, zones, report):
     check_zones(zones, (width, height))
     options = dict(imgsz=args.size, device=args.device, conf=args.confidence,
                    rect=False, half=False, save=False, verbose=False)
-    dice_id = CLASSES.index("die")
-    classes = {"board": [index for index in range(len(CLASSES)) if index != dice_id],
-               "tray": [dice_id]}
-    for name, box in zones.items():
-        report["zones"][name]["detections"] = detect_crop(frame, box, model, classes[name], **options)
+    classes = [index for index, name in enumerate(CLASSES) if name != "die"]
+    report["zones"]["board"]["detections"] = detect_crop(frame, zones["board"], model, classes, **options)
     report.update(status="detections_unreviewed", frame_size=[width, height],
                   weights=str(weights), weights_sha256=sha256(weights),
                   ultralytics=ultralytics.__version__, image_size=args.size, device=args.device,

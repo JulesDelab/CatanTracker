@@ -27,11 +27,6 @@ def run_worker(image, zones, weights, *, device="cpu", size=640, confidence=0.25
     return result
 
 
-def detect_in_worker(args, image, zones, report):
-    report.update(run_worker(image, zones, args.weights, device=args.device,
-                             size=args.size, confidence=args.confidence))
-
-
 def main():
     job = json.loads(sys.argv[1])
     zones = job["zones"]

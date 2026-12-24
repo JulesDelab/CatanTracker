@@ -29,6 +29,7 @@ let loadedFrame = "";
 
 const selectedFrame = () => dataset?.frames.find(item => item.id === Number(frameMenu.value));
 const selectedModel = () => dataset?.models[0];
+const numberTask = () => dataset?.dataset?.task === "number";
 const modelFrame = () => ({model: selectedModel().id, frame: Number(frameMenu.value)});
 const reviewInfo = () => ({...modelFrame(), reviewer: byId("reviewer").value,
   notes: byId("review-notes").value, reviewed_empty: byId("empty").checked});
@@ -54,10 +55,6 @@ async function refresh(frame = frameMenu.value, media = byId("media").value) {
   await populate(frame, media);
 }
 
-function frameSplit(item) {
-  return {train: "train", val: "validation", test: "held-out test"}[item.split];
-}
-
 function showGameField() {
   byId("game-field").hidden = boardGame.disabled = !!boardSource.value;
 }
@@ -69,31 +66,28 @@ function showBoardInput() {
   byId("board-add").textContent = copy ? "Add this photo" : "Add images";
 }
 
-function showSplit() {
-  const fixed = byId("split-mode").value === "assigned";
-  const percent = byId("train-percent");
-  byId("percent-field").hidden = percent.disabled = fixed;
-  byId("seed-field").hidden = byId("split-seed").disabled = fixed;
-  const summary = fixed ? "Use the saved game assignments. New photo games default to train."
-    : percent.validity.valid ? percent.value + "% training · " + (100 - percent.valueAsNumber) +
-      "% validation, rounded to whole games with at least one game on each side."
-    : "Enter a whole training percentage from 1 to 99.";
-  byId("split-summary").textContent = summary + " Test games stay separate.";
-  byId("export-result").hidden = true;
-}
-
 boardSource.onchange = showGameField;
-for (const id of ["split-mode", "train-percent", "split-seed"]) byId(id).oninput = showSplit;
 
 async function populate(frame, media) {
   fill(frameMenu, dataset.frames.map(item => [String(item.id), item.board_file +
-    " · " + item.source_id + " · " + frameSplit(item)]),
+    " · " + item.source_id]),
     "Choose an image", frame === undefined ? undefined : String(frame));
   fill(byId("media"), dataset.media.map(item => [String(item.id),
     item.path.split(/[\\/]/).at(-1) + " · " + item.source_id]), "Choose a recording",
     media === undefined ? undefined : String(media));
-  fill(byId("attach-source"), dataset.sources.map(item => [item.id, item.title + " · " + item.split]), "Choose a source");
-  fill(boardSource, dataset.sources.map(item => [item.id, item.id + (item.split === "test" ? " · held-out test" : "")]), "New game");
+  fill(byId("attach-source"), dataset.sources.map(item => [item.id, item.title]), "Choose a source");
+  fill(boardSource, dataset.sources.map(item => [item.id, item.id]), numberTask() ? "New board setup" : "New game");
+  byId("board-source-label").textContent = numberTask() ? "Board setup" : "Physical game";
+  byId("board-group-label").textContent = numberTask() ? "Board setup name" : "Game name";
+  boardGame.placeholder = numberTask() ? "Board setup 1" : "Friday game 1";
+  byId("board-files-help").textContent = numberTask()
+    ? "Choose photos of the same board setup. Use a new setup for a different layout. The notebook splits by accepted setup."
+    : "Choose photos from one game. Keep its Setup and later photos together. The notebook splits games during training.";
+  byId("board-handoff-info").textContent = numberTask()
+    ? "Copy this photo and its available accepted Board Setup reference into the selected setup."
+    : "Copy this photo and its available Setup and opening references into the selected game.";
+  byId("source-registration-title").textContent = numberTask() ? "Register a local setup source" : "Register a local game source";
+  byId("source-group-label").textContent = numberTask() ? "Board setup group" : "Physical game group";
   showGameField();
   byId("board-storage").textContent = "Images · " + dataset.board_folder;
   byId("refresh-csv").disabled = !dataset.frames.length;
@@ -106,15 +100,15 @@ function renderCaptureControls() {
   byId("attach-form").hidden = !attach || !dataset.sources.length;
   byId("copy-form").hidden = attach || !dataset.media.length;
   byId("capture-help").textContent = attach
-    ? (dataset.sources.length ? "Choose the game source for the recording from Video Processing."
-      : "Register a game source below to attach the recording from Video Processing.")
+    ? (dataset.sources.length ? `Choose the ${numberTask() ? "setup" : "game"} source for the recording from Video Processing.`
+      : `Register a ${numberTask() ? "setup" : "game"} source below to attach the recording from Video Processing.`)
     : dataset.media.length ? "Choose a recording and a decoded frame index before copying."
       : "To add a recording, open it in Video Processing and choose Copy frame to Dataset.";
 }
 
 function renderImageInfo(frame) {
   byId("image-info").hidden = !frame;
-  byId("image-info").textContent = frame ? [frame.board_file, frame.group_id, frameSplit(frame),
+  byId("image-info").textContent = frame ? [frame.board_file, frame.group_id,
     frame.source_seconds == null ? null : "Source time " + frame.source_seconds.toFixed(3) + " s",
     frame.crop_xyxy ? "Crop " + frame.crop_xyxy : null].filter(Boolean).join(" · ") : "";
 }
@@ -141,7 +135,8 @@ async function loadReview() {
   byId("image-dimensions").textContent = "";
   byId("export-panel").hidden = !model;
   byId("export-model").textContent = model?.heads
-    ? "Export " + model.title + " crops from approved frames. Use separate training and validation games."
+    ? "Export " + model.title + " crops from approved frames. The notebook splits " +
+      (numberTask() ? "board setups" : "games") + " for training and validation."
     : model
     ? "Export reviewed bounding boxes using images from independent training and validation games." : "";
   const help = byId("selection-help");
@@ -476,21 +471,24 @@ function renderCalibration() {
     : calibration.start_run ? "Ready to propose boxes for this source."
     : calibration.setup_run ? "Board Setup accepted. Choose the image after the last opening placement."
     : "Choose a clear image to establish the board for this source.";
-  const markers = [["setup_run", phaseNames.setup], ["start_run", phaseNames.start]];
+  const markers = numberTask() ? [["setup_run", phaseNames.setup]]
+    : [["setup_run", phaseNames.setup], ["start_run", phaseNames.start]];
   byId("accepted-markers").replaceChildren(...markers.filter(([key]) => calibration[key])
     .map(([key, title]) => resultLink(calibration[key], "Inspect accepted " + title)));
-  const hints = model?.heads && model.dataset.suggest.some(key => key === "type" || key === "color");
+  const hints = !numberTask() && model?.heads && model.dataset.suggest.some(key => key === "type" || key === "color");
   byId("suggest-grid").hidden = !hints;
   byId("suggest-grid").disabled = !calibration.start_run;
-  const projectionOnly = !!model?.heads && !hints;
+  const projectionOnly = numberTask() || (!!model?.heads && !hints);
   byId("dataset-start").hidden = projectionOnly;
   byId("calibration-title").textContent = projectionOnly ? "Board Setup" : "Board Setup and Opening Complete";
   byId("calibration-help").textContent = projectionOnly
     ? "Use a clear board before placements to project locations. Read each crop manually."
     : "Use a clear board before placements for Setup. Opening Complete is only needed for piece suggestions.";
   byId("dataset-start").disabled = !calibration.setup_run;
+  byId("calibration-players-field").hidden = numberTask();
+  byId("reuse-image").textContent = numberTask() ? "Reuse Image Setup" : "Reuse Image markers";
   byId("generate-proposals").disabled = !calibration.start_run;
-  byId("reuse-video").hidden = !handoff.has("recording");
+  byId("reuse-video").hidden = numberTask() || !handoff.has("recording");
 }
 
 async function previewMarker(phase, orientation = 0) {
@@ -610,8 +608,6 @@ async function showDataset(result) {
   const {items} = await requestGet("/api/studio/pipelines");
   fill(byId("proposal-pipeline"), items.filter(item => item.reader === "game.Game.inspect")
     .map(item => [`${item.id}@${item.version}`, `${item.name} · v${item.version}`]), null, "photo-game@2");
-  byId("split-mode").value = dataset.frames.some(item => item.split === "val") ? "assigned" : "percent";
-  showSplit();
   await populate(dataset.frames[0]?.id);
   byId("dataset-picker").hidden = byId("dataset-handoff").hidden = true;
   byId("dataset-name").textContent = result.name;
@@ -689,22 +685,23 @@ submit("board-form", async form => {
   const files = copy ? [] : Array.from(boardFiles.files);
   const submitted = [];
   let source = boardSource.value;
-  const game = boardGame.value.trim();
-  if (!source && !game) throw new Error("Enter a game name.");
+  const group = boardGame.value.trim();
+  if (!source && !group) throw new Error(numberTask() ? "Enter a board setup name." : "Enter a game name.");
+  const groupInput = source ? {source} : numberTask() ? {setup: group} : {game: group};
   form.inert = true;
   boardStatus.hidden = false;
   let failure;
   try {
     if (copy) {
       boardStatus.textContent = "Copying inspected photo…";
-      const item = await post("/api/dataset/from-image", {id: inspectedPhoto, ...(source ? {source} : {game})});
+      const item = await post("/api/dataset/from-image", {id: inspectedPhoto, ...groupInput});
       submitted.push(item);
       source = item.source;
     }
     for (const file of files) {
       boardStatus.textContent = "Adding " + (submitted.length + 1) + " of " + files.length + " · " + file.name;
       if (file.size > 20 * 1024 * 1024) throw new Error("Choose an image no larger than 20 MiB.");
-      const params = new URLSearchParams({catalog: datasetId, ...(source ? {source} : {game})});
+      const params = new URLSearchParams({catalog: datasetId, ...(source ? {source} : groupInput)});
       const response = await request("/api/dataset/upload?" + params, {method: "POST",
         headers: {"Content-Type": "application/octet-stream"}, body: file});
       const item = await response.json();
@@ -725,7 +722,6 @@ submit("board-form", async form => {
   await refresh(submitted[0].frame);
   boardSource.value = source;
   showGameField();
-  showSplit();
 });
 byId("refresh-csv").onclick = () => action(async () => {
   const result = await post("/api/dataset/csv", {});
@@ -796,22 +792,17 @@ submit("review-form", async () => {
 submit("export-form", async () => {
   if (hasEdits()) throw new Error("Save the current review before exporting.");
   const model = selectedModel();
-  const split = byId("split-mode").value === "percent" ? {
-    train_percent: byId("train-percent").valueAsNumber, split_seed: byId("split-seed").valueAsNumber} : {};
-  const result = await post("/api/dataset/export", {model: model.id, version: byId("export-version").value,
-    colab: byId("export-colab").checked, ...split});
+  const result = await post("/api/dataset/export", {model: model.id, version: byId("export-version").value});
   if (model !== selectedModel()) return;
-  byId("export-result").textContent = result.dataset + " · " + result.by_split.train +
-    " train · " + result.by_split.val + " validation · " + result.by_split.test + " test" +
-    (model.heads ? " crops" : " images") +
-    (result.notebook ? "\nNotebook: " + result.notebook + "\nUpload: " + result.archive : "") +
+  byId("export-result").textContent = result.archive + " · " + result.examples +
+    (model.heads ? " crops" : " images") + " · " + result.groups + " " + result.group_type +
     (result.readiness?.length ? "\n" + result.readiness.join("\n") : "");
   byId("export-result").hidden = false;
-  notice(result.notebook ? "Colab files ready on this computer." : "Dataset exported.");
+  notice("Dataset ZIP ready on this computer.");
 });
 
 if (inspectedPhoto) {
-  byId("dataset-handoff").textContent = "Open or create a dataset, then choose a physical game to add the inspected photo.";
+  byId("dataset-handoff").textContent = "Open or create a dataset, then choose a board setup for numbers or a game for pieces.";
   byId("dataset-handoff").hidden = false;
   byId("board-input-field").hidden = false;
   byId("board-input").onchange = showBoardInput;

@@ -3,6 +3,7 @@ import unittest
 
 from vision.board.geometry import board_grid
 from vision.pipelines.regions import locate_board, locate_regions, locate_tray
+from vision.pipelines.runner import run_frame
 
 try:
     from PIL import Image, ImageDraw
@@ -45,6 +46,10 @@ class RegionLocationTests(unittest.TestCase):
         self.assertEqual(size, [960, 540])
         self.assert_box(empty["board"], [50, 105, 431, 416])
         self.assert_box(empty["tray"], [600, 143, 842, 362])
+
+        run = run_frame("standalone-photo@2", self.encode(frame),
+                        options={"preset": "find", "region": "auto", "find_tray": True})
+        self.assertEqual(run.result["zones"], empty)
 
         draw.rectangle((687, 206, 717, 236), fill="ivory")
         draw.rectangle((738, 266, 768, 296), fill="ivory")

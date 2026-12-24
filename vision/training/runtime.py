@@ -12,16 +12,14 @@ import socket
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-from ..labeling.catalog import CLASSES, CLASS_MAP, SPLITS, connect, default_db, frame_rows, now, sha256
+from ..labeling.catalog import CLASSES, CLASS_MAP, connect, default_db, frame_rows, now, sha256
 from ..paths import DATA_ROOT, DEFAULTS_ROOT, VISION_ROOT
 from ..labeling.annotations import parse_yolo
 from ..labeling.assets import image_path, selected_image
 from ..recordings import sample_video
-from .split import assign_games, detector_lists
 
 MODEL_ROOT = DATA_ROOT / "models"
 BENCHMARK_CONFIG = DEFAULTS_ROOT / "models" / "experiment.json"
@@ -225,8 +223,8 @@ def benchmark_worker(job):
         "accuracy": None, "accuracy_note": "Timing only. Generic pretrained classes do not measure Catan recognition."}
 
 
-def make_jobs(db, config, split, image_limit):
-    rows = frame_rows(db, split=split, approved=True)
+def make_jobs(db, config, image_limit):
+    rows = frame_rows(db, approved=True)
     images = []
     for row in rows[:image_limit]:
         selected = selected_image(db, row["id"])
@@ -235,7 +233,7 @@ def make_jobs(db, config, split, image_limit):
         if sha256(path) != row["sha256"]:
             raise ValueError(f"Benchmark image {row['id']} changed")
         images.append({"frame_id": row["id"], "path": str(path), "sha256": row["sha256"],
-                       "source_id": row["source_id"], "group_id": row["group_id"], "split": row["split"]})
+                       "source_id": row["source_id"], "group_id": row["group_id"]})
     existing, missing = [], []
     for model in config["models"]:
         path = (MODEL_ROOT / model).resolve()
@@ -275,9 +273,9 @@ def write_report(output, report):
 def benchmark(db, args):
     config = json.loads(args.config.read_text(encoding="utf-8-sig"))
     validate_config(config)
-    jobs, missing, images = make_jobs(db, config, args.split, args.image_limit)
+    jobs, missing, images = make_jobs(db, config, args.image_limit)
     missing_modules = [name for name in ("ultralytics", "torch", "cv2") if importlib.util.find_spec(name) is None]
-    report = {"created_at": now(), "config": config, "split": args.split, "images": images,
+    report = {"created_at": now(), "config": config, "images": images,
               "missing_weights": missing, "missing_modules": missing_modules, "results": [], "failures": [],
               "status": "planned", "scope": "Model timing, not Catan accuracy or continuous event capture.",
               "network": "Disabled. No packages, weights or media will be downloaded."}
@@ -336,112 +334,50 @@ def benchmark(db, args):
 
 
 def checked_dataset(path):
-    path = local_file(path, (".yaml",))
-    # Accept only this lab's offline export; avoids remote URLs and autodownload hooks in arbitrary YAML.
-    config = json.loads(path.read_text(encoding="utf-8"))
-    allowed = {"path", "train", "val", "test", "names"}
-    if set(config) - allowed:
-        raise ValueError("Use this lab's exported data.yaml with the fixed class schema")
-    root = Path(config["path"]).resolve(strict=True)
-    if root != path.parent:
-        raise ValueError("Dataset root must match the export directory")
-    for split in SPLITS:
-        if split in config and config[split] != f"images/{split}":
-            raise ValueError("Dataset paths must use the lab export layout")
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    """Validate an unsplit review export before packaging or reusing it."""
+    path = local_file(path, (".json",))
+    root = path.parent.resolve(strict=True)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != 2:
+        raise ValueError("Expected a reviewed box dataset.")
     classes, mapping = CLASSES, CLASS_MAP
     if "dataset" in manifest:
         from ..labeling import portable
         from ..labeling.dictionary import validate_frozen
 
         selection = validate_frozen(manifest["dataset"])
-        if selection["task"] != "boxes" or manifest.get("schema_version") != 2:
+        if selection["task"] != "boxes":
             raise ValueError("Expected a reviewed box dataset.")
         classes, mapping = portable.classes(selection), portable.mapping_version(selection)
-    if config["names"] != {str(index): name for index, name in enumerate(classes)}:
-        raise ValueError("Use this lab's exported data.yaml with the fixed class schema")
-    reviewed_manifest = manifest.get("schema_version") == 2
-    if reviewed_manifest and (manifest.get("classes") != classes or manifest.get("class_map_version") != mapping):
+    if manifest.get("classes") != classes or manifest.get("class_map_version") != mapping:
         raise ValueError("Exported class mapping is incompatible with the trainer")
-    groups = {}
     expected_images, expected_labels, hashes = set(), set(), set()
     for item in manifest["frames"]:
-        if item["split"] not in SPLITS:
-            raise ValueError("Invalid manifest split")
-        old = groups.setdefault(item["group_id"], item["split"])
-        if old != item["split"]:
-            raise ValueError("Game-group split leakage in manifest")
         image = (root / item["export_path"]).resolve(strict=True)
-        if not image.is_relative_to(root / "images" / item["split"]) or sha256(image) != item["sha256"]:
+        if not image.is_relative_to(root / "images" / "all") or sha256(image) != item["sha256"]:
             raise ValueError("Dataset image path or hash changed")
         if image in expected_images or item["sha256"] in hashes:
             raise ValueError("Duplicate image in dataset manifest")
         expected_images.add(image)
         hashes.add(item["sha256"])
-        label = root / "labels" / item["split"] / (image.stem + ".txt")
-        if not label.resolve().is_relative_to(root) or sha256(label) != item["label_sha256"]:
+        label = (root / "labels" / "all" / (image.stem + ".txt")).resolve(strict=True)
+        if not label.is_relative_to(root / "labels" / "all") or sha256(label) != item["label_sha256"]:
             raise ValueError("Dataset label changed since export")
-        expected_labels.add(label.resolve())
+        expected_labels.add(label)
         boxes = parse_yolo(label.read_text(encoding="utf-8"), classes)
-        if reviewed_manifest and (item.get("annotation_set") != manifest.get("annotation_set")
-                                  or item.get("class_map_version") != mapping
-                                  or type(item.get("annotation_revision")) is not int
-                                  or type(item.get("reviewed_empty")) is not bool
-                                  or bool(boxes) == item["reviewed_empty"]):
+        if (item.get("annotation_set") != manifest.get("annotation_set")
+                or item.get("class_map_version") != mapping
+                or type(item.get("annotation_revision")) is not int
+                or type(item.get("reviewed_empty")) is not bool
+                or bool(boxes) == item["reviewed_empty"]):
             raise ValueError("Dataset label has invalid review provenance")
     actual_images = {p.resolve() for p in (root / "images").rglob("*") if p.is_file()}
-    # Ultralytics writes generated per-split caches beside the label directories.
-    cache_paths = {root / "labels" / f"{split}.cache" for split in SPLITS}
-    actual_labels = {p.resolve() for p in (root / "labels").rglob("*") if p.is_file() and p not in cache_paths}
+    actual_labels = {p.resolve() for p in (root / "labels").rglob("*") if p.is_file()}
     if actual_images != expected_images or actual_labels != expected_labels:
         raise ValueError("Export contains unmanifested or missing image/label files; create a new version")
-    for split in ("train", "val"):
-        if not config.get(split) or not any(item["split"] == split for item in manifest["frames"]):
-            raise ValueError(f"Dataset requires reviewed {split} images")
+    if not expected_images:
+        raise ValueError("Dataset requires reviewed images")
     return path
-
-
-def train_or_validate(args):
-    weights = local_file(args.weights, (".pt",))
-    dataset = checked_dataset(args.dataset)
-    config_path = dataset
-    assignments = None
-    if getattr(args, "train_percent", None) is not None:
-        root = dataset.parent
-        rows = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["frames"]
-        assignments = assign_games(rows, args.train_percent, args.split_seed)
-        folder = RUNS / "splits"
-        folder.mkdir(parents=True, exist_ok=True)
-        run = Path(tempfile.mkdtemp(prefix="games-", dir=folder))
-        config = json.loads(dataset.read_text(encoding="utf-8"))
-        config.update(detector_lists(root, run, rows))
-        config_path = run / "data.yaml"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
-    model, torch, ultralytics = load_model(weights, args.device, args.cpu_threads)
-    if args.command == "train":
-        # AMP's automatic check can fetch a reference model; force it off for this offline lab.
-        result = model.train(data=str(config_path), epochs=args.epochs, imgsz=args.size, batch=args.batch,
-            device=args.device, workers=0, amp=False, plots=False, cache=False, seed=0,
-            deterministic=True, project=str(RUNS / "training"), name=args.name, exist_ok=False)
-    else:
-        config = json.loads(dataset.read_text(encoding="utf-8"))
-        if list(model.names.values()) != list(config["names"].values()):
-            raise ValueError("Validation requires a checkpoint trained with this dataset's classes")
-        if args.split == "test" and "test" not in config:
-            raise ValueError("No independent test set in this dataset export")
-        result = model.val(data=str(config_path), split=args.split, imgsz=args.size, device=args.device,
-            batch=1, workers=0, plots=False, project=str(RUNS / "validation"),
-            name=args.name, exist_ok=False)
-    report = {"created_at": now(), "mode": args.command, "weights": str(weights),
-              "weights_sha256": sha256(weights), "dataset": str(dataset), "device": args.device,
-              "image_size": args.size, "metrics": result.results_dict,
-              "artifact_directory": str(result.save_dir),
-              "ultralytics": ultralytics.__version__, "torch": torch.__version__,
-              "scope": "Object detection only; dice face values, player colors, board coordinates and event detection require separate evaluation."}
-    if assignments is not None:
-        report.update(train_percent=args.train_percent, split_seed=args.split_seed, games=assignments)
-    write_report(args.output, report)
-    return report
 
 
 def infer(args):
@@ -469,7 +405,6 @@ def main(argv=None):
     sub = p.add_subparsers(dest="command", required=True)
     bench = sub.add_parser("benchmark")
     bench.add_argument("--config", type=Path, default=BENCHMARK_CONFIG)
-    bench.add_argument("--split", choices=SPLITS, default="val")
     bench.add_argument("--image-limit", type=int, default=30)
     bench.add_argument("--output", type=Path, default=RUNS / "benchmark.json")
     bench.add_argument("--dry-run", action="store_true")
@@ -477,28 +412,16 @@ def main(argv=None):
     worker = sub.add_parser("_worker", help=argparse.SUPPRESS)
     worker.add_argument("job", type=Path)
     worker.add_argument("result", type=Path)
-    for command in ("train", "validate", "infer"):
-        cmd = sub.add_parser(command)
-        cmd.add_argument("--weights", type=Path, required=True)
-        cmd.add_argument("--size", type=int, default=640)
-        cmd.add_argument("--device", default="cpu")
-        cmd.add_argument("--cpu-threads", type=int, default=4)
-        cmd.add_argument("--output", type=Path, required=True)
-        if command == "infer":
-            cmd.add_argument("--image", type=Path, required=True)
-            cmd.add_argument("--confidence", type=float, default=.25)
-            cmd.add_argument("--model", help="Also record suggestions in this model's workspace")
-            cmd.add_argument("--frame", type=int, help="Selected catalog frame for the same image")
-        else:
-            cmd.add_argument("--dataset", type=Path, required=True)
-            cmd.add_argument("--name", required=True)
-            cmd.add_argument("--train-percent", type=int, help="Percentage of non-test games used for training")
-            cmd.add_argument("--split-seed", type=int, default=42)
-        if command == "train":
-            cmd.add_argument("--epochs", type=int, default=50)
-            cmd.add_argument("--batch", type=int, default=4)
-        elif command == "validate":
-            cmd.add_argument("--split", choices=("val", "test"), default="val")
+    cmd = sub.add_parser("infer")
+    cmd.add_argument("--weights", type=Path, required=True)
+    cmd.add_argument("--size", type=int, default=640)
+    cmd.add_argument("--device", default="cpu")
+    cmd.add_argument("--cpu-threads", type=int, default=4)
+    cmd.add_argument("--output", type=Path, required=True)
+    cmd.add_argument("--image", type=Path, required=True)
+    cmd.add_argument("--confidence", type=float, default=.25)
+    cmd.add_argument("--model", help="Also record suggestions in this model's workspace")
+    cmd.add_argument("--frame", type=int, help="Selected catalog frame for the same image")
     args = p.parse_args(argv)
     if args.command == "_worker":
         write_report(args.result, benchmark_worker(json.loads(args.job.read_text(encoding="utf-8"))))
@@ -515,14 +438,11 @@ def main(argv=None):
         positive(args.cpu_threads, "CPU threads")
         if args.size <= 0 or args.size % 32:
             raise ValueError("Image size must be a positive multiple of 32")
-        if args.command == "train":
-            positive(args.epochs, "Epochs")
-            positive(args.batch, "Batch")
-        if args.command == "infer" and not 0 < args.confidence <= 1:
+        if not 0 < args.confidence <= 1:
             raise ValueError("Confidence must be in (0,1]")
-        if args.command == "infer" and bool(args.model) != (args.frame is not None):
+        if bool(args.model) != (args.frame is not None):
             raise ValueError("Use --model and --frame together to store suggestions.")
-        report = infer(args) if args.command == "infer" else train_or_validate(args)
+        report = infer(args)
         if args.command == "infer" and args.model:
             from contextlib import closing
             from ..labeling.predictions import save_predictions

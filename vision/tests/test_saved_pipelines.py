@@ -21,7 +21,6 @@ from vision.labeling.piece_proposals import piece_boxes
 from vision.recordings import Recording
 from vision.pipelines.zones import detect
 from vision.pipelines.runner import DEFINITIONS, definitions, load_definition, run_frame, save_definition
-from vision.reporting.http import preview_result
 from vision.training.runtime import infer
 from vision.tests.board_sample import BoardSample, COLORS, PLACEMENTS, encode
 from vision.visualizer.studio import Studio
@@ -44,7 +43,7 @@ class SavedPipelineTests(unittest.TestCase):
 
     def test_diagnostics_do_not_change_recognition(self):
         image = encode(BoardSample().image)
-        for approach in ("standalone-photo@2", "automatic-snapshot@1", "photo-game@2"):
+        for approach in ("standalone-photo@2", "photo-game@2"):
             with self.subTest(approach=approach):
                 plain = run_frame(approach, image, diagnostics=False)
                 detailed = run_frame(approach, image)
@@ -72,23 +71,22 @@ class SavedPipelineTests(unittest.TestCase):
             with patch("vision.pipelines.photo.run_detector", return_value={"zones": {"board": {"detections": []}}}):
                 run = run_frame("comparison@1", image, definitions_root=root)
             self.assertEqual(run.provenance["checkpoint_sha256"], first["model_binding"]["checkpoint_sha256"])
-            self.assertIn("locator_mask", preview_result(run))
+            self.assertIn("locator_mask", run.evidence)
             weights.write_bytes(b"changed bytes")
             with self.assertRaisesRegex(ValueError, "checkpoint changed"):
                 run_frame("comparison@1", image, definitions_root=root)
 
     def test_retired_readers_and_renamed_copies_cannot_execute(self):
         image = encode(BoardSample().image)
-        for saved in ("calibrated-snapshot@1", "photo-game@1", "standalone-photo@1"):
-            definition = load_definition(saved)
-            with self.subTest(saved=saved), self.assertRaisesRegex(ValueError, "historical"):
-                run_frame({**definition, "id": "copied-version"}, image)
+        for saved in ("automatic-snapshot@2", "calibrated-snapshot@1", "photo-game@1", "standalone-photo@1"):
+            with self.subTest(saved=saved), self.assertRaisesRegex(ValueError, "Unknown pipeline"):
+                load_definition(saved)
         for change in ({"required_inputs": ["calibration"]}, {"stages": ["align_reference"]},
                        {"options": {"calibration": "old.json"}}):
             with self.assertRaisesRegex(ValueError, "historical"):
-                run_frame({**load_definition("automatic-snapshot@1"), **change}, image)
+                run_frame({**load_definition("standalone-photo@2"), **change}, image)
         with self.assertRaisesRegex(ValueError, "Unsupported pipeline options: calibration"):
-            run_frame("automatic-snapshot@1", image, options={"calibration": "old.json"})
+            run_frame("standalone-photo@2", image, options={"calibration": "old.json"})
 
 
 @unittest.skipUnless(find_spec("cv2") and find_spec("numpy") and find_spec("PIL"), "OpenCV and Pillow are required")
@@ -229,7 +227,7 @@ class VideoPipelineTests(unittest.TestCase):
             opened = dataset_post(server, "/folder", {"name": folder.name, "create": True,
                                   "selection": {"task": "boxes", "targets": ["settlement", "road"]}})
             args = {"catalog": opened["id"]}
-            dataset_post(server, "/source", dict(args, id="recording", group="recording", split="train",
+            dataset_post(server, "/source", dict(args, id="recording", group="recording",
                          locator=str(path), title="Test", provenance="generated", reuse_notes="tests"))
             media_id = dataset_post(server, "/recording", dict(args, source="recording", recording=recording))["media"]
             crop = [100, 100, 500, 500]
@@ -312,7 +310,7 @@ class VideoPipelineTests(unittest.TestCase):
         self.assertEqual(aligned.shape, source.pixels[top:bottom, left:right].shape)
         self.assertGreater(visible.mean(), .9)
 
-    def test_snapshot_zone_and_offline_full_image_detector_routing(self):
+    def test_board_crop_and_offline_full_image_detector_routing(self):
         import cv2
         import numpy as np
 
@@ -322,8 +320,8 @@ class VideoPipelineTests(unittest.TestCase):
             weights.write_bytes(b"mocked weights")
             image = folder / "frame.png"
             cv2.imwrite(str(image), np.zeros((70, 120, 3), dtype=np.uint8))
-            board, tray = [10, 10, 70, 60], [80, 15, 110, 50]
-            zones = {"board": board, "tray": tray}
+            board = [10, 10, 70, 60]
+            zones = {"board": board}
             report = {"zones": {name: {"frame_xyxy": box} for name, box in zones.items()}}
 
             def box_tensor(value):
@@ -335,17 +333,17 @@ class VideoPipelineTests(unittest.TestCase):
                 return [SimpleNamespace(boxes=boxes)]
 
             model = Mock(names=dict(enumerate(CLASSES)))
-            model.predict.side_effect = [detection([1]), detection([0])]
+            model.predict.return_value = detection([1])
             framework = SimpleNamespace(__version__="mock")
             args = SimpleNamespace(weights=weights, confidence=.25, size=640, device="cpu")
             with patch("vision.training.runtime.load_model", return_value=(model, None, framework)):
                 detect(args, image.read_bytes(), zones, report)
-            board_call, tray_call = model.predict.call_args_list
+            board_call = model.predict.call_args
             self.assertEqual((board_call.args[0].shape[:2], board_call.kwargs["classes"]),
                              ((50, 60), [1, 2, 3, 4, 5, 6]))
-            self.assertEqual((tray_call.args[0].shape[:2], tray_call.kwargs["classes"]), ((35, 30), [0]))
             self.assertEqual(report["zones"]["board"]["detections"][0]["frame_xyxy"], [11, 12, 13, 14])
-            self.assertEqual(report["zones"]["tray"]["detections"][0]["frame_xyxy"], [81, 17, 83, 19])
+            with self.assertRaisesRegex(ValueError, "board crop"):
+                detect(args, image.read_bytes(), {"tray": [80, 15, 110, 50]}, {"zones": {}})
 
             model = Mock(names={0: "checkpoint-class"})
             model.predict.return_value = [SimpleNamespace(

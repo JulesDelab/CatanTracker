@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
+from zipfile import ZipFile
 
 from vision.labeling import dictionary
 from vision.tests.board_sample import BoardSample, encode
@@ -82,8 +83,11 @@ class PortableTests(unittest.TestCase):
                         request(API + "labels", {**submission, **change})
                 request(API + "labels", submission)
                 request(API + "labels", dict(submission, attributes=[{"color": "blue"}]))
-                request(API + "source", dict(body, id="two", group="second", split="val", title="Two",
-                                              locator="photo", provenance="generated", reuse_notes="tests"))
+                source = dict(catalog=body["catalog"], id="two", group="second", title="Two",
+                              locator="photo", provenance="generated", reuse_notes="tests")
+                with self.assertRaises(HTTPError):
+                    request(API + "source", dict(source, split="val"))
+                request(API + "source", source)
                 play = sample.opening()
                 sample.robber(play, "T11")
                 other = dict(body, frame=upload(request, body, play, source="two"))
@@ -106,15 +110,18 @@ class PortableTests(unittest.TestCase):
                 run = request("/api/studio/result?id=" + batch["id"])
                 self.assertEqual(request(run["display"]["registration_setup"], raw=True), encode(sample.image))
                 self.assertTrue(request(API + "propose", body)["proposal"]["boxes"])
-                exported = request(API + "export", dict(body, version="moved", colab=True))
+                exported = request(API + "export", dict(catalog=body["catalog"], model=body["model"], version="moved"))
                 self.assertTrue(Path(exported["archive"]).is_file())
-                manifest = json.loads(Path(exported["dataset"]).with_name("manifest.json").read_text())
+                with ZipFile(exported["archive"]) as bundle:
+                    manifest = json.loads(bundle.read("manifest.json"))
                 self.assertEqual(manifest["classes"], BUILDINGS)
-                self.assertEqual({f["group_id"]: f["split"] for f in manifest["frames"]}, {"one": "train", "second": "val"})
+                self.assertEqual(len({f["group_id"] for f in manifest["samples"]}), 2)
+                self.assertTrue(all("split" not in f for f in manifest["samples"]))
                 with (copied / "labels.csv").open(encoding="utf-8-sig") as stream:
                     rows = list(csv.DictReader(stream))
-                self.assertEqual([(r["class_id"], r["color"], r["split"]) for r in rows if r["class"]],
-                                 [("0", "blue", "train"), ("1", "", "val")])
+                self.assertEqual([(r["class_id"], r["color"]) for r in rows if r["class"]],
+                                 [("0", "blue"), ("1", "")])
+                self.assertNotIn("split", rows[0])
 
     def test_intersections(self):
         sample = BoardSample()
@@ -150,12 +157,13 @@ class PortableTests(unittest.TestCase):
             request(API + "suitability", dict(other, decision="approved"))
             review(request, other)
             request(API + "labels", dict(other, setup=setup, suggestion_id=None, labels={"V01": {"class": "city"}}))
-            exported = request(API + "export", dict(body, version="v1", train_percent=50))
-            manifest = json.loads(Path(exported["dataset"]).read_text())
+            exported = request(API + "export", dict(catalog=body["catalog"], model=body["model"], version="v1"))
+            with ZipFile(exported["archive"]) as bundle:
+                manifest = json.loads(bundle.read("manifest.json"))
             self.assertEqual(manifest["heads"], {"intersection": ["empty", *BUILDINGS]})
             self.assertCountEqual([(row["class"], row["class_id"]) for row in manifest["samples"]],
                                   [("empty", 0), ("settlement", 1), ("city", 2)])
-            self.assertEqual({row["split"] for row in manifest["samples"]}, {"train", "val"})
+            self.assertTrue(all("split" not in row for row in manifest["samples"]))
 
     def test_location_only_boxes(self):
         sample = BoardSample()
@@ -184,7 +192,7 @@ class PortableTests(unittest.TestCase):
                 workspace=Path(tmp) / "runs", datasets_root=Path(tmp) / "datasets") as (_, request):
             folder = Path(tmp) / "datasets" / "tokens"
             body = create(request, folder.name, targets=["number_token"], task="number", attributes={"number": ["6", "9"]})
-            body.update(frame=upload(request, body, BoardSample().image, game="one"), phase="setup")
+            body.update(frame=upload(request, body, BoardSample().image, setup="one"), phase="setup")
             setup = request(API + "marker", body)["preview"]["summary"]["id"]
             request(API + "accept-marker", dict(body, id=setup))
             data = review(request, body)

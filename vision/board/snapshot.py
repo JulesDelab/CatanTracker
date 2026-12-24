@@ -1,34 +1,31 @@
 """Read a physical Catan board from a located overhead still."""
 
-from .pieces.buildings import learn_settlement_sizes, load_templates, type_buildings, type_by_building_size
+from .pieces.buildings import learn_settlement_sizes, type_buildings, type_by_building_size
 from .pieces.palette import (
     aligned_board_pixels, foreground_pixels, learn_colors,
     opening_palette, piece_masks, smoothed_difference, validate_palette,
 )
-from .pieces.reader import colored_pieces, legacy_piece_masks, read_aligned_robber, read_robber, single_photo_piece_masks
+from .pieces.reader import colored_pieces, read_aligned_robber, read_robber, single_photo_piece_masks
 from .pieces.roads import recheck_roads, reliable_history
 from .pixels import image_pixels
 from .registration import register_board
 
 
-def placements(image, intersections, lines, width, masks, *, empty=None, legacy=False, single_photo=False):
-    buildings, first = colored_pieces(image, masks, intersections, lines, width, legacy=legacy, single_photo=single_photo)
+def placements(image, intersections, lines, width, masks, *, empty=None, single_photo=False):
+    buildings, first = colored_pieces(image, masks, intersections, lines, width, single_photo=single_photo)
     second = recheck_roads(image, masks, lines, width, buildings, first, empty) if masks else []
     return buildings, second if empty is not None else first + second
 
 
 def piece_snapshot(image, tiles, centers, intersections, lines, width, *, empty=None, prior=(),
-                   building_detections=(), building_templates=None, diagnostics=None,
-                   masks=None, template_masks=None, legacy=False, robber=None, single_photo=False):
+                   building_detections=(), diagnostics=None, masks=None, robber=None, single_photo=False):
     masks = masks or {}
-    buildings, roads = placements(image, intersections, lines, width, masks, empty=empty, legacy=legacy,
+    buildings, roads = placements(image, intersections, lines, width, masks, empty=empty,
                                   single_photo=single_photo)
     if diagnostics is not None:
         diagnostics.update(intersections=intersections, edges=lines, masks=masks)
-    if building_detections or (building_templates is not None and template_masks is not None):
-        templates = (load_templates(building_templates, image_pixels, template_masks)
-                     if building_templates is not None and template_masks is not None else None)
-        type_buildings(buildings, intersections, width, building_detections, masks, templates)
+    if building_detections:
+        type_buildings(buildings, intersections, width, building_detections)
     if robber is None:
         robber = read_robber(image, tiles, centers, max(3, round(width * 0.12)))
     return {
@@ -54,8 +51,7 @@ def tiles_with_number_status(tiles):
             for tile in tiles]
 
 
-def read_automatic_board(image_bytes, layout, *, building_detections=(), building_templates=None, diagnostics=None,
-                         legacy_piece_colors=False, single_photo_piece_colors=False):
+def read_automatic_board(image_bytes, layout, *, building_detections=(), diagnostics=None):
     if layout["status"] != "aligned":
         return {"status": layout["status"], "layout_source": "automatic"}
     intersections, lines = layout["intersections"], layout["edges"]
@@ -63,18 +59,12 @@ def read_automatic_board(image_bytes, layout, *, building_detections=(), buildin
     tiles = tiles_with_number_status(layout["tiles"])
     centers = [tile["frame_xy"] for tile in tiles]
     image = image_pixels(image_bytes)
-    status, masks = "awaiting_opening", None
-    if legacy_piece_colors:
-        status, masks = "legacy", legacy_piece_masks(image)
-    elif single_photo_piece_colors:
-        status, masks = "single_photo", single_photo_piece_masks(image)
+    masks = single_photo_piece_masks(image)
     return {"status": "automatic_snapshot", "layout_source": "automatic",
-            "player_color_status": status,
+            "player_color_status": "single_photo",
             **piece_snapshot(image, tiles, centers, intersections, lines, width,
-                             building_detections=building_detections, building_templates=building_templates,
-                             diagnostics=diagnostics, legacy=legacy_piece_colors,
-                             masks=masks, single_photo=status == "single_photo",
-                             template_masks=legacy_piece_masks if legacy_piece_colors else None)}
+                             building_detections=building_detections, diagnostics=diagnostics,
+                             masks=masks, single_photo=True)}
 
 
 def occluded_locations(changed, difference, valid, origin, tiles, intersections, lines, width):
