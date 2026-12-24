@@ -2,9 +2,11 @@
 
 ## Responsibility
 
+Backend implementation is pending. Start by creating the shared fixture and checking the inferred turns and dice-luck totals by hand. [Project integration plan](../docs/project-plan.md#parallel-work-and-integration)
+
 Interpret observations live, maintain an evidence-backed board history, and calculate player/color dice luck. Publish supported events, inferred turns, and diagnostic status as observations arrive. Capture and interpretation continue when the frontend is closed.
 
-The product requirement is zero required event-level input during ordinary play. Manual input is optional correction or development scaffolding. See the [overall plan](../README.md).
+The product requirement is zero required event-level input during ordinary play. Manual input is optional correction or development scaffolding. See the [overall plan](../docs/project-plan.md).
 
 Initial inputs are live dice and full-board observations, including piece placements, upgrades, and robber changes. Use accepted throws to infer turn boundaries and use observed colors for production footprints. Leave active player identity unknown and keep trade modeling deferred.
 
@@ -115,7 +117,7 @@ Store an initial observed state and subsequent supported snapshots/changes. Piec
 
 Reconstruct state using baseline, interpreted changes and observed checkpoints. Checkpoints anchor the current supported state after a gap. Keep unobserved intervals and stale component observations visible to the caller. Do not fill an unknown sequence with imaginary moves to make playback smooth.
 
-Use capture time/observation sequence to associate board state with a roll; player-turn numbers are not required. If several changes occurred under one obstruction, preserve their common interval and unknown internal order. If a roll falls inside a placement/upgrade interval that changes its modeled yield, exclude that uncertain contribution or roll from the relevant comparison. Never apply the end-of-game layout to all earlier rolls.
+Use capture time and observation sequence to associate each roll with its pre-roll board. If several changes occurred under one obstruction, preserve their common interval and unknown internal order. Exclude a roll from the common comparison if an overlapping placement or upgrade leaves any color's production footprint uncertain. The fair-dice expectation depends on that footprint across all possible totals.
 
 Keep recent raw observations and evidence alongside draft events while they are available. Protect human corrections during reprocessing. Start with straightforward state reconstruction from baseline and checkpoints for each roll. The saved board history can support a later board-only replay.
 

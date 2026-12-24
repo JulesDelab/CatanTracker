@@ -1,6 +1,3 @@
-# Independent checkout
-/catanatron/
-
 # Local dependencies and generated files
 .venv/
 venv/

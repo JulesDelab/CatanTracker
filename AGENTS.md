@@ -8,11 +8,10 @@ Build a companion for physical Catan that makes game nights more enjoyable. Star
 - Use a dice tray and allow time for alignment and calibration before play. Process the camera feed live once play begins. Capture and recognition continue without roll entry, turn buttons, routine confirmations, or an open frontend.
 - Each accepted gameplay throw starts one inferred turn. Label it as inferred and keep player identity unknown unless supported. Use rolls and pre-roll board state directly for dice-luck statistics.
 - Show live detection and turn status for debugging. Deliver the recap within a few minutes after the game, publish it and the timed board history as fixed results, and clear temporary evidence and diagnostic data. Use separate development recordings for repeatable vision evaluation.
-- Catanatron is out of scope for now. Keep tracker code and dependencies independent of `catanatron/`.
 
 ## Develop in parallel
 
-Use the root [project plan](README.md) to coordinate work, decide when to integrate, and record decisions that affect multiple components. Keep `hardware/`, `vision/`, `backend/`, and `frontend/` runnable or verifiable on their own. Document each component's inputs, outputs, and local verification steps in its folder.
+Use the [project plan](docs/project-plan.md) to coordinate work, decide when to integrate, and record decisions that affect multiple components. Keep `hardware/`, `vision/`, `backend/`, and `frontend/` runnable or verifiable on their own. Document each component's inputs, outputs, and local verification steps in its folder.
 
 | Workstream | Owns | Independent starting point |
 | --- | --- | --- |
@@ -33,7 +32,7 @@ Use the root [project plan](README.md) to coordinate work, decide when to integr
 
 Treat proposed tools and deployment options as experiments. Let representative tabletop recordings drive camera and model choices.
 
-- [Vision plan](vision/README.md) and [vision lab](vision/lab/README.md). The existing lab experiment uses locally available inputs under the current instruction to defer downloading packages, checkpoints, and footage.
+- [Vision workflow](vision/README.md), [visualizer guide](vision/visualizer/README.md) and [vision implementation plan](vision/PLAN.md). Use locally available inputs and defer downloading packages, checkpoints, and footage.
 - [Hardware and electrical plan](hardware/README.md) and [hardware options](hardware/options.md)
 - [Backend plan](backend/README.md)
 - [Frontend plan](frontend/README.md)

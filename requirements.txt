@@ -1,3 +1,4 @@
 # Board recognition, report generation, and the local browser visualizer.
 numpy>=1.26
 Pillow>=10.1
+opencv-python>=4.10,<5

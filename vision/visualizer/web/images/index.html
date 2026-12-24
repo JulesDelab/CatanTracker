@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Images · Catan Vision</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-page="image">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Images</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Pipelines</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header">
+          <h1>Images</h1>
+          <div class="inline-controls">
+            <button id="open-results" type="button" hidden>View sequence</button>
+            <button id="new-batch" type="button" hidden>New sequence</button>
+          </div>
+        </div>
+        <div id="batch-summary" class="phase-summary" role="group" aria-label="Photo phase">
+          <button type="button" data-phase="setup" aria-current="step"><strong>Board Setup</strong><span>Choose a clear board</span></button>
+          <button type="button" data-phase="start" disabled><strong>Opening Complete</strong><span>Waiting for Setup</span></button>
+          <button type="button" data-phase="gameplay" disabled><strong>In Play</strong><span>Waiting for opening</span></button>
+        </div>
+        <p id="photo-next-step" class="muted" aria-live="polite"></p>
+        <div class="inline-controls">
+          <label id="players-field">Players <select id="players"><option>3</option><option selected>4</option></select></label>
+          <label class="file-picker"><span id="file-label">Choose Board Setup photo</span><input type="file" id="files" accept="image/png,image/jpeg" disabled></label>
+          <button id="rerun-play" type="button" hidden>Rerun play photos</button>
+        </div>
+        <details id="processing-options">
+          <summary>Processing options</summary>
+          <div class="fields">
+            <label>Pipeline <select id="pipeline"></select></label>
+            <label id="weights-field" hidden>Local checkpoint <select id="weights"><option value="">Off</option></select></label>
+          </div>
+        </details>
+      </section>
+      <section class="panel work-panel" id="result-panel" hidden aria-label="Image results">
+        <div class="fields">
+          <label>Sequence <select id="run-list"><option value="">Choose a result</option></select></label>
+          <button id="alternate-setup" type="button" hidden>Preview alternate orientation</button>
+          <button id="accept" class="primary" type="button" hidden>Accept for this phase</button>
+          <button id="replay" type="button" hidden>Rerun photo</button>
+          <a id="algorithm-link" class="button-link" href="/algorithms" hidden>Inspect pipeline</a>
+          <a id="dataset-link" class="button-link" href="/dataset" hidden>Copy to Dataset</a>
+          <button id="close-result" type="button">Close result</button>
+        </div>
+        <p class="muted" id="attempt-detail" aria-live="polite" hidden></p>
+      </section>
+      <div id="viewer" class="results" hidden></div>
+    </div>
+  </main>
+</body>
+</html>

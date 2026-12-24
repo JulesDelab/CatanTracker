@@ -47,55 +47,29 @@ def board_grid():
     return tiles, vertex_ids, edges
 
 
-def align_board(image, reference, bounds, reference_bounds, centers, *, anchor_scale=1):
-    """Align the unchanged terrain away from the tokens and player pieces."""
-    import numpy as np
-
-    left, top, right, bottom = bounds
-    ref_left, ref_top, ref_right, ref_bottom = reference_bounds
-    ref_origin = np.array([ref_left, ref_top])
-    origin = np.array([left, top])
-    scale = np.array([(right - left) / (ref_right - ref_left), (bottom - top) / (ref_bottom - ref_top)])
-    terrain_offsets = np.array([(-19, -4), (17, -8), (-12, 14), (10, 17), (4, -17)]) * anchor_scale
-    anchors = (centers[:, None, :] + terrain_offsets).reshape(-1, 2)
-    samples = np.rint(anchors).astype(int)
-    ref_x, ref_y = samples.T
-    if np.any(ref_x < 0) or np.any(ref_x >= reference.shape[1]) or np.any(ref_y < 0) or np.any(ref_y >= reference.shape[0]):
-        raise ValueError("Board calibration samples extend beyond the reference image")
-    original = reference[ref_y, ref_x]
-    relative = anchors - ref_origin
-
-    candidates = []
-    # Prefer the supplied framing when several transforms fit equally well.
-    for sx in (1, 0.97, 1.03):
-        for sy in (1, 0.97, 1.03):
-            candidate_scale = scale * (sx, sy)
-            initial = relative * candidate_scale + origin
-            for dx in (0, -2, 2, -4, 4, -6, 6):
-                for dy in (0, -2, 2, -4, 4, -6, 6):
-                    transformed = np.rint(initial + (dx, dy)).astype(int)
-                    x, y = transformed.T
-                    if np.any(x < 0) or np.any(x >= image.shape[1]) or np.any(y < 0) or np.any(y >= image.shape[0]):
-                        continue
-                    error = float(np.mean(np.abs(image[y, x] - original)))
-                    candidates.append((error, candidate_scale, origin + (dx, dy)))
-    if not candidates:
-        return None, None
-    error, scale, origin = min(candidates, key=lambda candidate: candidate[0])
-    tx, ty = origin - ref_origin * scale
-    return BoardTransform(np.array([[scale[0], 0, tx], [0, scale[1], ty], [0, 0, 1]])), error
-
-
 def pixel_point(point):
     return [round(float(value), 1) for value in point]
 
 
-def image_geometry(project, vertices, edges):
-    intersections = {vertex_id: pixel_point(project(point)) for point, vertex_id in vertices.items()}
+def image_geometry(project, vertices, edges, *, serialize=pixel_point):
+    intersections = {vertex_id: serialize(project(point)) for point, vertex_id in vertices.items()}
     lines = {}
     for index, (start, end) in enumerate(edges, 1):
         first, last = project(start), project(end)
         lines[f"E{index:02d}"] = {"vertex_ids": [vertices[start], vertices[end]],
-                                 "frame_xy": pixel_point((first + last) / 2),
-                                 "frame_endpoints": [pixel_point(first), pixel_point(last)]}
+                                 "frame_xy": serialize(project(tuple((a + b) / 2 for a, b in zip(start, end)))),
+                                 "frame_endpoints": [serialize(first), serialize(last)]}
     return intersections, lines
+
+
+def grid_geometry(transform):
+    """Project the canonical topology without rounding its image coordinates."""
+    tiles, vertices, edges = board_grid()
+    intersections, lines = image_geometry(transform, vertices, edges, serialize=lambda point: point.tolist())
+    projected_tiles = {
+        tile_id: {"frame_xy": transform(center).tolist(),
+                  "frame_polygon": transform([(center[0] + dx, center[1] + dy)
+                                              for dx, dy in CORNER_OFFSETS]).tolist()}
+        for tile_id, center in tiles
+    }
+    return projected_tiles, intersections, lines

@@ -1,102 +1,11 @@
 """Classify visible buildings at calibrated intersections."""
 
-import json
-from math import dist, isfinite
+from math import dist
 
 from ..pixels import components
 
 
 BUILDING_TYPES = ("settlement", "city")
-SIDE = 48
-
-
-def template_spec(path):
-    document = json.loads(path.read_text(encoding="utf-8"))
-    samples = document["samples"]
-    if document.get("schema_version") != 1 or not isinstance(samples, list) or not samples:
-        raise ValueError("Building templates need schema_version 1 and labeled samples")
-    return samples
-
-
-def template_inputs(path):
-    return [path, *(path.parent / sample["image"] for sample in template_spec(path))]
-
-
-def silhouette(mask, center, tile_width):
-    """Isolate a piece near the intersection and preserve its board-relative size."""
-    import numpy as np
-    from PIL import Image
-
-    radius = max(4, round(tile_width * 0.21))
-    x, y = (round(value) for value in center)
-    if x < radius or y < radius or x + radius >= mask.shape[1] or y + radius >= mask.shape[0]:
-        return None
-    patch = mask[y-radius:y+radius+1, x-radius:x+radius+1]
-    height, width = patch.shape
-    # This local flood fill identifies individual colored regions. Use the
-    # bounding box of the closest supported region to reject clipped pieces.
-    regions = []
-    for (left, top, right, bottom), area in components(patch.tobytes(), width, height):
-        cx, cy = (left + right - 1) / 2, (top + bottom - 1) / 2
-        distance = dist((cx, cy), (radius, radius))
-        if area >= max(5, tile_width * tile_width * 0.007) and distance <= radius * 0.5:
-            regions.append((distance, -area, left, top, right, bottom))
-    if not regions:
-        return None
-    _, _, left, top, right, bottom = min(regions)
-    if left == 0 or top == 0 or right == width or bottom == height:
-        return None
-    piece = patch[top:bottom, left:right]
-    centered = np.zeros_like(patch)
-    row, col = (height - piece.shape[0]) // 2, (width - piece.shape[1]) // 2
-    centered[row:row+piece.shape[0], col:col+piece.shape[1]] = piece
-    image = Image.fromarray(centered.astype("uint8") * 255)
-    return image.resize((SIDE, SIDE), Image.Resampling.NEAREST)
-
-
-def load_templates(path, read_pixels, make_masks):
-    import numpy as np
-
-    templates = {kind: [] for kind in BUILDING_TYPES}
-    frames = {}
-    for sample in template_spec(path):
-        kind, color = sample["type"], sample["color"]
-        center, width = sample["frame_xy"], sample["tile_width"]
-        if (kind not in templates or len(center) != 2 or not all(isfinite(value) for value in center)
-                or not isfinite(width) or width < 15):
-            raise ValueError("Use a settlement or city label, a valid image center and a tile width of at least 15 pixels")
-        source = path.parent / sample["image"]
-        if source not in frames:
-            frames[source] = make_masks(read_pixels(source.read_bytes()))
-        if color not in frames[source]:
-            raise ValueError(f"Unsupported building template color {color}")
-        piece = silhouette(frames[source][color], center, width)
-        if piece is None:
-            raise ValueError(f"Could not isolate the labeled {kind} at {center} in {source.name}")
-        templates[kind].append(np.asarray(piece) > 0)
-    if not all(templates.values()):
-        raise ValueError("Provide at least one readable template for each building type")
-    return templates
-
-
-def match_silhouette(piece, templates):
-    import numpy as np
-    from PIL import Image
-
-    if piece is None:
-        return None
-    spins = np.array([np.asarray(piece.rotate(degrees, resample=Image.Resampling.NEAREST)) > 0
-                      for degrees in range(0, 360, 15)])
-    scores = []
-    for kind, examples in templates.items():
-        score = max(float(((spins & example).sum(axis=(1, 2)) /
-                           np.maximum(1, (spins | example).sum(axis=(1, 2)))).max())
-                    for example in examples)
-        scores.append((score, kind))
-    (best, kind), (second, _) = sorted(scores, reverse=True)
-    return kind if best >= 0.58 and best - second >= 0.14 else None
-
-
 def building_box(mask, center, tile_width):
     """Measure the long and short sides of a building box relative to a hex."""
     import numpy as np
@@ -215,16 +124,9 @@ def detector_types(detections, intersections, tile_width):
     return {vertex: next(iter(kinds)) for vertex, kinds in proposals.items() if len(kinds) == 1}
 
 
-def type_buildings(buildings, intersections, tile_width, detections=(), masks=None, templates=None):
+def type_buildings(buildings, intersections, tile_width, detections=()):
     detected = detector_types(detections, intersections, tile_width)
     for piece in buildings:
-        inferred = detected.get(piece["vertex_id"])
-        shape = None
-        if templates is not None and piece["color"] in masks:
-            outline = silhouette(masks[piece["color"]], piece["frame_xy"], tile_width)
-            shape = match_silhouette(outline, templates)
-        if inferred and shape and inferred != shape:
-            continue
-        if inferred or shape:
-            piece["type"] = inferred or shape
-            piece["type_evidence"] = (["object_detector"] if inferred else []) + (["silhouette"] if shape else [])
+        if kind := detected.get(piece["vertex_id"]):
+            piece["type"] = kind
+            piece["type_evidence"] = ["object_detector"]

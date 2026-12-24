@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Processing · Catan Vision</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-page="video">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Catan Tracker</div>
+      <nav class="page-links" aria-label="Vision workspaces">
+        <a href="/image">Images</a>
+        <a href="/video">Video Processing</a>
+        <a href="/algorithms">Pipelines</a>
+        <a href="/dataset">Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="results">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="panel work-panel">
+        <div class="section-header">
+          <div><h1>Video Processing</h1></div>
+          <button id="open-results" type="button">Open saved result</button>
+        </div>
+        <form id="recording-form">
+          <div id="recording-choices" class="fields">
+            <label class="wide-field">Local recording path <input id="recording-path" placeholder="C:\Recordings\game.mp4" required></label>
+            <label>Source offset (seconds) <input id="offset" type="number" min="0" step="any" value="0" required></label>
+            <button type="submit" class="primary">Open recording</button>
+          </div>
+        </form>
+        <div id="recording-opened" class="inline-controls" hidden>
+          <strong id="recording-name"></strong>
+          <button id="close-recording" type="button">Close recording</button>
+        </div>
+      </section>
+      <section class="panel work-panel" id="video-controls" hidden>
+        <div class="fields">
+          <button id="previous" type="button" aria-label="Previous frame">‹</button>
+          <label>Frame index <input id="frame-index" type="number" min="0" step="1" value="0"></label>
+          <button id="next" type="button" aria-label="Next frame">›</button>
+          <label class="wide-field">Seek <input id="seek" type="range" min="0" step="1" value="0"></label>
+        </div>
+        <p id="frame-time" class="muted" aria-live="polite"></p>
+        <form id="replay-form">
+          <div class="fields">
+            <label>Players <select id="players"><option>3</option><option selected>4</option></select></label>
+            <button id="start-replay" class="primary" type="submit">Start replay here</button>
+            <button id="stop-replay" type="button" hidden>Stop replay</button>
+            <a id="dataset-link" class="button-link" href="/dataset">Copy frame to Dataset</a>
+          </div>
+          <details>
+            <summary>Replay timing</summary>
+            <div class="fields">
+              <label>Seconds between checks <input id="replay-interval" type="number" min="0.1" max="60" step="0.1" value="5" required></label>
+              <label>Checks to confirm a color <input id="replay-confirmation" type="number" min="1" max="10" value="2" required></label>
+              <label>Speed <select id="replay-speed"><option value="real-time">Real time</option><option value="fast">As fast as processing allows</option></select></label>
+            </div>
+          </details>
+        </form>
+        <p id="replay-status" class="muted" role="status" hidden></p>
+        <details id="manual-video">
+          <summary>Manual inspection</summary>
+          <div id="video-game-controls" class="workflow-section">
+            <p id="video-next-step" class="muted" aria-live="polite"></p>
+            <div class="fields">
+              <button id="mark-setup" type="button">Mark Board Setup</button>
+              <button id="mark-start" type="button" disabled>Mark Opening Complete</button>
+              <button id="alternate-setup" type="button" hidden>Preview alternate orientation</button>
+              <button id="accept" class="primary" type="button" hidden>Accept marker</button>
+            </div>
+            <p id="markers" class="muted" aria-live="polite" hidden>No phase markers</p>
+          </div>
+          <div class="fields">
+            <button id="run-frame" class="primary" type="button">Run frame</button>
+          </div>
+          <details id="range-options">
+            <summary>Process a frame range</summary>
+            <form id="range-form" class="fields">
+              <label>Range start <input id="range-start" type="number" value="0" min="0" required></label>
+              <label>Range end <input id="range-end" type="number" value="0" min="0" required></label>
+              <label>Step <input id="range-step" type="number" value="1" min="1" required></label>
+              <button type="submit">Run range</button>
+            </form>
+          </details>
+        </details>
+        <details>
+          <summary>Processing options</summary>
+          <div class="fields">
+            <label>Pipeline <select id="pipeline"></select></label>
+            <label id="weights-field" hidden>Local checkpoint <select id="weights"><option value="">Off</option></select></label>
+          </div>
+        </details>
+      </section>
+      <section class="panel work-panel" id="result-panel" hidden aria-label="Video results">
+        <div class="fields">
+          <label>Video result <select id="run-list"><option value="">Choose a result</option></select></label>
+          <a id="algorithm-link" class="button-link" href="/algorithms" hidden>Open in Pipelines</a>
+          <button id="close-result" type="button">Close result</button>
+        </div>
+      </section>
+      <div id="viewer" class="results" hidden></div>
+    </div>
+  </main>
+</body>
+</html>

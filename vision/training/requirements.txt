@@ -1,0 +1,5 @@
+# Core vision plus the optional local detector runtime.
+-r ../../requirements.txt
+
+torch
+ultralytics>=8.4,<9

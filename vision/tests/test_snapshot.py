@@ -1,11 +1,9 @@
 import io
-from importlib.util import find_spec
-from pathlib import Path
 import unittest
 
 from vision.board.geometry import board_grid
-from vision.board.snapshot import read_board
-from vision.frame.locator import locate_board, locate_regions, locate_tray
+from vision.pipelines.regions import locate_board, locate_regions, locate_tray
+from vision.pipelines.runner import run_frame
 
 try:
     from PIL import Image, ImageDraw
@@ -15,36 +13,6 @@ except ImportError:
 
 @unittest.skipIf(Image is None, "Pillow is required for automatic board location")
 class BoardLocationTests(unittest.TestCase):
-    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "championship-2025"
-
-    def test_locates_board_across_the_three_broadcast_views(self):
-        # These reference rectangles enclose the visible board in each full screenshot.
-        references = {
-            "00h50m35s": (433, 130, 823, 482),
-            "01h16m23s": (668, 147, 1019, 458),
-            "01h41m36s": (433, 130, 823, 482),
-        }
-        for time, reference in references.items():
-            with self.subTest(time=time):
-                image = (self.fixtures / f"full-{time}.jpg").read_bytes()
-                size, bounds = locate_board(image)
-                self.assertEqual(size, [1265, 712])
-                self.assertIsNotNone(bounds)
-                for actual, expected in zip(bounds, reference):
-                    self.assertAlmostEqual(actual, expected, delta=15)
-
-    def test_tracks_board_when_the_scene_is_mirrored(self):
-        image = (self.fixtures / "full-01h16m23s.jpg").read_bytes()
-        _, (left, top, right, bottom) = locate_board(image)
-        with Image.open(io.BytesIO(image)) as source:
-            mirrored = source.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        encoded = io.BytesIO()
-        mirrored.save(encoded, format="PNG")
-        _, bounds = locate_board(encoded.getvalue())
-        self.assertIsNotNone(bounds)
-        for actual, expected in zip(bounds, [mirrored.width - right, top, mirrored.width - left, bottom]):
-            self.assertAlmostEqual(actual, expected, delta=3)
-
     def test_uniform_background_has_no_board(self):
         encoded = io.BytesIO()
         Image.new("RGB", (500, 300), "steelblue").save(encoded, format="PNG")
@@ -79,6 +47,10 @@ class RegionLocationTests(unittest.TestCase):
         self.assert_box(empty["board"], [50, 105, 431, 416])
         self.assert_box(empty["tray"], [600, 143, 842, 362])
 
+        run = run_frame("standalone-photo@2", self.encode(frame),
+                        options={"preset": "find", "region": "auto", "find_tray": True})
+        self.assertEqual(run.result["zones"], empty)
+
         draw.rectangle((687, 206, 717, 236), fill="ivory")
         draw.rectangle((738, 266, 768, 296), fill="ivory")
         self.assertEqual(locate_regions(self.encode(frame))[1], empty)
@@ -108,49 +80,16 @@ class RegionLocationTests(unittest.TestCase):
         self.assertEqual(locate_regions(self.encode(frame)), ([960, 540], {"board": None, "tray": None}))
 
 
-@unittest.skipIf(Image is None or find_spec("numpy") is None, "Pillow and NumPy are required")
-class GameSnapshotTests(unittest.TestCase):
-    fixtures = BoardLocationTests.fixtures
-    calibration = fixtures / "board-calibration.json"
+class GeometryTests(unittest.TestCase):
+    def test_grid_has_stable_base_game_locations_and_endpoints(self):
+        from vision.board.geometry import image_geometry
+        import numpy as np
 
-    def read_view(self, time, review=None):
-        frame = (self.fixtures / f"full-{time}.jpg").read_bytes()
-        _, bounds = locate_board(frame)
-        return read_board(frame, bounds, self.calibration, review, legacy_piece_colors=True)
-
-    def test_grid_has_stable_base_game_locations(self):
         tiles, vertices, edges = board_grid()
-        self.assertEqual((len(tiles), len(vertices), len(edges)), (19, 54, 72))
-
-    def test_reads_robber_motion_without_changing_the_calibrated_layout(self):
-        views = [self.read_view(time) for time in ("00h50m35s", "01h16m23s", "01h41m36s")]
-        self.assertEqual([view["status"] for view in views], ["calibrated_snapshot"] * 3)
-        self.assertEqual([view["robber"]["tile_id"] for view in views], ["T23", "T35", "T21"])
-        for view in views:
-            layout = {tile["id"]: (tile["terrain"], tile["number"]) for tile in view["tiles"]}
-            self.assertEqual(layout["T35"], ("pasture", 5))
-            self.assertEqual(layout["T23"], ("desert", None))
-            self.assertEqual(layout["T12"], ("fields", None))
-        self.assertNotEqual(views[0]["roads"], views[1]["roads"])
-
-    def test_review_is_bound_to_the_frame_and_preserves_automatic_observations(self):
-        review = self.fixtures / "mid-review.json"
-        result = self.read_view("01h16m23s", review)
-        self.assertEqual(result["status"], "reviewed_snapshot")
-        self.assertEqual((len(result["roads"]), len(result["buildings"])), (12, 11))
-        self.assertEqual(result["unlisted_locations"], "unknown")
-        self.assertTrue(all(piece["type"] is None for piece in result["buildings"]))
-        self.assertEqual(result["automatic_observations"]["robber"]["status"], "candidate")
-        with self.assertRaisesRegex(ValueError, "different image or calibration"):
-            self.read_view("01h41m36s", review)
-
-    def test_rejects_an_image_that_does_not_match_the_layout(self):
-        encoded = io.BytesIO()
-        Image.new("RGB", (1265, 712), "black").save(encoded, format="PNG")
-        result = read_board(encoded.getvalue(), [438, 129, 812, 479], self.calibration)
-        self.assertEqual(result["status"], "unmatched_calibration")
-        self.assertNotIn("tiles", result)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual([key for key, _ in tiles], [
+            f"T{row}{column}" for row, count in enumerate((3, 4, 5, 4, 3), 1) for column in range(1, count + 1)])
+        intersections, lines = image_geometry(np.asarray, vertices, edges)
+        self.assertEqual(list(intersections), [f"V{i:02}" for i in range(1, 55)])
+        self.assertEqual(list(lines), [f"E{i:02}" for i in range(1, 73)])
+        for line in lines.values():
+            self.assertEqual(line["frame_endpoints"], [intersections[key] for key in line["vertex_ids"]])

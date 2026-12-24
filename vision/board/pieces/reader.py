@@ -8,15 +8,6 @@ def dark_blue_mask(red, green, blue):
     return (red < 93) & (green < 92) & (blue > red + 5) & (blue > green - 4)
 
 
-def legacy_piece_masks(image):
-    r, g, b = image.transpose(2, 0, 1)
-    return {
-        "blue": dark_blue_mask(r, g, b),
-        "red": (r > 106) & (r - g > 35) & (r - b > 31) & (g < 120) & (b > g - 23),
-        "orange": (r > 148) & (r - g > 49) & (g - b > 28) & (b < 100),
-    }
-
-
 def single_photo_piece_masks(image):
     """Isolate saturated pieces that can stand out without an empty-board reference."""
     red, green, blue = image.transpose(2, 0, 1)
@@ -28,14 +19,13 @@ def single_photo_piece_masks(image):
     }
 
 
-def colored_pieces(image, masks, intersections, lines, width, *, samples=None, legacy=False, single_photo=False):
+def colored_pieces(image, masks, intersections, lines, width, *, samples=None, single_photo=False):
     import numpy as np
 
     if not masks:
         return [], []
     search = max(2, round(width * (0.10 if single_photo else 0.085)))
-    radius_ratio = 0.072 if legacy else 0.065
-    radius = max(2, round(width * (0.043 if single_photo else radius_ratio)))
+    radius = max(2, round(width * (0.043 if single_photo else 0.065)))
     offsets = np.arange(-search, search + 1)
     dx, dy = np.meshgrid(offsets, offsets)
     vertex_offsets = np.column_stack([dx.ravel(), dy.ravel()])
@@ -63,7 +53,7 @@ def colored_pieces(image, masks, intersections, lines, width, *, samples=None, l
                 supported.append((scores[index], color, index, patches[index]))
         supported.sort(reverse=True, key=lambda hit: hit[0])
         distinct = single_photo and len(supported) > 1 and supported[0][0] - supported[1][0] >= 0.12
-        if len(supported) == 1 or (legacy and supported) or distinct:
+        if len(supported) == 1 or distinct:
             _, color, index, patch = supported[0]
             buildings.append({"vertex_id": vertex_id, "type": None, "color": color,
                               "frame_xy": pixel_point(center), "status": "candidate"})
@@ -72,7 +62,6 @@ def colored_pieces(image, masks, intersections, lines, width, *, samples=None, l
 
     roads = []
     orange_vertices = {piece["vertex_id"] for piece in buildings if piece["color"] == "orange"}
-    thresholds = {"blue": 0.55, "red": 0.65, "orange": 0.75}
     for edge_id, line in lines.items():
         first, last = np.array(line["frame_endpoints"])
         center = np.array(line["frame_xy"])
@@ -97,7 +86,7 @@ def colored_pieces(image, masks, intersections, lines, width, *, samples=None, l
             # A road occupies a narrow stripe with a different color on each side.
             contrast = lanes[:, 1] - np.maximum(lanes[:, 0], lanes[:, 2])
             index = int(np.argmax(contrast))
-            if contrast[index] >= (thresholds[name] if legacy else 0.55):
+            if contrast[index] >= 0.55:
                 supported.append((name, index))
         if len(supported) == 1:
             color, index = supported[0]

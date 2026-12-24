@@ -2,9 +2,11 @@
 
 ## Responsibility
 
+Product frontend implementation is pending. Start with synthetic session updates for setup, live diagnostics and the recap. The local visualizer is the development interface for inspecting recognition. [Project integration plan](../docs/project-plan.md#parallel-work-and-integration) · [Visualizer guide](../vision/visualizer/README.md)
+
 Let players start a live session, play normally, and see who was lucky with the dice afterward. Keep roll entry, turn selection, announcements, and per-event approvals out of ordinary play.
 
-The frontend provides pre-game setup, a live diagnostic view, the recap, and optional pre-publication correction. Capture and processing continue when the browser is closed. See the [overall plan](../README.md) and [backend contract](../backend/README.md).
+The frontend provides pre-game setup, a live diagnostic view, the recap, and optional pre-publication correction. Capture and processing continue when the browser is closed. See the [overall plan](../docs/project-plan.md) and [backend contract](../backend/README.md).
 
 Show inferred turn numbers and recent detections during play. Compare dice luck by color in the recap using supported dice and board observations. Show expected and roll-implied production opportunities, their difference, and sample coverage.
 
