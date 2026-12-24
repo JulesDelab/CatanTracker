@@ -1,6 +1,6 @@
 # Catan Vision visualizer
 
-This guide covers the current interface. The [five-tab plan](PLAN.md) describes the proposed workflows and build order.
+This guide covers the current interface and local verification. The [implementation plan](PLAN.md) tracks remaining UI work, including synchronized historical playback and the live Gameplay workspace. Recognition and capture tasks live in the [vision plan](../PLAN.md).
 
 ## Open the visualizer
 
@@ -9,6 +9,26 @@ Open [Images](http://127.0.0.1:8765/image) on the computer running Catan Vision.
 If the page won't load, start the local server. In an editor with Python run configurations, choose **Module**, enter `vision.visualizer`, select the project's `.venv` interpreter and set the working directory to the repository root. Choose **Run**, leave it running and open the address above. If a different port is configured, use the address shown by the server. See [developer setup](#developer-setup) for the terminal alternative.
 
 Use **Images** for a quick sequence and **Video Processing** for recordings. Open **Pipelines** to inspect recognition evidence. Add photos or copied frames to **Dataset** to review them for training.
+
+## Developer entry points
+
+| Change | Start in |
+| --- | --- |
+| Replay processing and state | [replay.py](replay.py) and [studio.py](studio.py) |
+| HTTP endpoints | [routes](routes/__init__.py) and [server.py](server.py) |
+| Video seeking and polling | [app.js](web/shared/app.js) |
+| Board rendering | [viewer.js](web/shared/viewer.js) and [canvas.js](web/shared/canvas.js) |
+| Pipeline previews | [trace.js](web/pipelines/trace.js) |
+| Dataset review | [Dataset UI](web/datasets/dataset.js) and [dataset routes](routes/datasets.py) |
+
+Use the [implementation plan](PLAN.md#implementation-order) for task order and acceptance checks. The commands below run existing checks from the repository root.
+
+```powershell
+& .\.venv\Scripts\python.exe -B -m unittest vision.tests.test_visualizer
+& .\.venv\Scripts\python.exe -B -m unittest vision.tests.test_portable_dataset
+```
+
+The HTTP checks require loopback socket access. Use generated fixtures for software checks and the [fresh recording checklist](../PLAN.md#fresh-recording-acceptance) for physical acceptance.
 
 ## Image Processing
 
@@ -42,13 +62,13 @@ Choose **Edit pipelines**, open the pipeline library, and select a pipeline to e
 
 ## Video Processing
 
-Enter the local recording path and its source offset in seconds. Open the recording, choose three or four players, and select **Start replay here** from a point before any opening pieces are placed. The replay checks frames in recording order. It accepts a readable board grid and terrain, tries number templates on each numbered tile, and leaves unsupported readings unknown. It then confirms player colors from repeated same-color settlement-and-road pairs. When the expected colors are confirmed and their measured ranges are distinct, it fixes the palette and updates the board from subsequent frames. A color can be confirmed before its second starting settlement is visible. Building type remains unknown wherever the available size or detector evidence is insufficient.
+Enter the local recording path and its source offset in seconds. Open the recording, choose three or four players, and select **Start replay here** from a point before any opening pieces are placed. Replay checks frames in recording order. It accepts a usable Setup grid and reference image while individual terrain and number readings can remain unknown. It then confirms player colors from repeated same-color settlement-and-road pairs. When the expected colors are confirmed and their measured ranges are distinct, it fixes the palette and updates the board from subsequent frames. The opening marker records when the palette first locks, which can be before all starting pieces are visible. Building type stays unknown when size or detector evidence is insufficient.
 
 By default, automatic replay uses a small bank of circle-centered digit masks labeled on the 2026 championship development clip. Template scores and margins remain visible in **Read hex layout**. Manual inspections can leave the numbers unknown without a configured bank. See the [recording checklist](../PLAN.md#fresh-recording-acceptance) for physical tests.
 
 **Replay timing** defaults to one check every five recording seconds and two sightings of the same pair to confirm its color. Use real-time pacing to observe lag or accelerated replay to evaluate the same scheduled frames as quickly as processing allows. The server runs the replay while the page is away, and the current tab can reattach on reload. The replay saves its two accepted markers for Dataset and Pipelines and keeps its latest sampled result available for inspection. **Manual inspection** provides single-frame and range tools and lets you choose and review replacement markers.
 
-Results carry the recording hash, frame index, source offset, estimated time and processing latency. On **Alignment unavailable**, the latest accepted board keeps its original timestamp. The diagnostics show occluded locations and their previous supported times. A backward seek can use prior observations from the current reference revision up to the requested frame. A newly supported robber tile bounds the change between the last old sighting and first new sighting.
+Results carry the recording hash, frame index, source offset, estimated time and processing latency. On **Alignment unavailable**, the latest accepted board keeps its original timestamp. The diagnostics show occluded locations and their previous supported times. The seek control previews the source frame. In **Manual inspection**, **Run frame** reconstructs context from earlier observations in the current reference revision. Automatic replay shows the latest sampled result. Synchronized historical playback is planned. A newly supported robber tile bounds a change between the last old sighting and the first new sighting. [Playback plan](PLAN.md#implementation-order)
 
 ## Dataset
 
@@ -99,7 +119,7 @@ When adding a reader, update the phase mapping, thumbnails and detailed previews
 
 ## Step 2 verification
 
-Run `python -m unittest vision.tests.test_portable_dataset` from the repository root. It exercises the running HTTP server with generated boards, including a copied folder in a fresh workspace after extending and reordering the picker dictionary. It checks class IDs, game grouping, saved proposal evidence, reviewed copies, excluded sites, token subsets and versioned exports.
+Run the portable dataset test under [developer entry points](#developer-entry-points). It exercises the running HTTP server with generated boards, including a copied folder in a fresh workspace after extending and reordering the picker dictionary. It checks class IDs, game grouping, saved proposal evidence, reviewed copies, excluded sites, token subsets and versioned exports.
 
 In the browser, create a settlements and cities folder and try each format in a separate folder. Check that boxes have only those two classes. With type suggestions off, each proposed box needs a manual class. With intersection crops, check for 54 locations on a full board and no road or token controls. Save a revision, copy the whole folder and open the copy to inspect its original suggestions and game assignments.
 
@@ -113,4 +133,4 @@ The server uses the root environment with Pillow, NumPy and OpenCV including SIF
 
 The server listens on loopback. Saved video and comparison results go in `vision/data/runs/visualizer/`. The default workspace keeps filter uploads under `vision/data/images/`, presets under `vision/data/settings/filters/`, and active Images runs under `vision/data/tmp/`. Dataset folders hold their adopted references. Startup options `--workspace`, `--definitions` and `--port` change paths or port.
 
-The server discovers trusted local YOLO weights under `vision/data/models/*/weights/*.pt` at startup. Use `--weights` for another local detector path. A compatible runtime is required. Use `--number-templates` to supply a custom digit bank. See [template support and missing controls](../PLAN.md#visualizer-gaps) for how the number and building readers differ.
+The server discovers local YOLO weights under `vision/data/models/*/weights/*.pt` at startup. Use `--weights` for another trusted checkpoint path. Inference requires the detector dependencies and the fixed seven-class Catan mapping. Use `--number-templates` to supply a custom digit bank. [Checkpoint compatibility](../data/models/README.md) · [Optional reader controls](../PLAN.md#visualizer-gaps)

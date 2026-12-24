@@ -4,7 +4,7 @@ The [local visualizer](../visualizer/README.md) and [training tools](../training
 
 | Folder | What belongs here |
 | --- | --- |
-| `defaults/` | Versioned pipeline definitions, the bundled number template bank, and model manifests |
+| `defaults/` | Versioned pipeline definitions, the bundled number template bank, and the YOLO26n manifest and benchmark configuration |
 | `images/` | Individual development photos, the screenshot log, and images imported into the filter editor |
 | `recordings/` | Development recordings used for replay and frame sampling |
 | `datasets/<name>/` | Portable images, review history, and exports under `exports/<workflow>/<version>/` |

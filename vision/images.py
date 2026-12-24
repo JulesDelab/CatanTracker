@@ -20,5 +20,3 @@ def image_size(data):
             return list(frame.size)
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError) as exc:
         raise ValueError("Choose a readable PNG or JPEG image under 16 megapixels.") from exc
-
-

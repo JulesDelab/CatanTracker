@@ -1,6 +1,6 @@
 # Annotation contract v1
 
-Use the class IDs stored in `dataset.json` when reviewing [YOLO boxes in Dataset](../visualizer/README.md#yolo) on board and dice-tray images. The table defines the object classes and lists the fixed IDs used by the standalone catalog CLI. Keep printed numbers, die faces, terrain types and player colors separate from box class labels when evaluating value readers.
+Use the class IDs stored in `dataset.json` when reviewing [YOLO boxes in Dataset](../visualizer/README.md#yolo26n) on board and dice-tray images. The table defines the object classes and lists the fixed IDs used by the standalone catalog CLI. Keep printed numbers, die faces, terrain types and player colors separate from box class labels when evaluating value readers.
 
 | ID | Class | Label |
 | --- | --- | --- |

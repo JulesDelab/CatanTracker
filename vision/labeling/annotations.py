@@ -139,5 +139,3 @@ def import_revision(db, frame_id, model, revision_id, reviewer, notes=""):
         raise ValueError("Select a revision from a different annotation set.")
     return save_review(db, frame_id, row["yolo_text"], reviewer, bool(row["reviewed_empty"]),
                        notes, model=model, source_revision=revision_id)
-
-

@@ -25,16 +25,35 @@ The game reader fits a grid to Setup and gives each tile, edge and intersection 
 - The visualizer inspects saved media. It can locate a tray, but it does not read settled dice, count throws or run a live game.
 - Dataset exports training examples. Training runs separately, and the visualizer does not run trained grid CNNs or score them against YOLO.
 
+## Developer entry points
+
+| Goal | Start here |
+| --- | --- |
+| Run the visualizer | [Developer setup](visualizer/README.md#developer-setup) |
+| Run a game reader in Python | [Saved pipelines and runner](pipelines/README.md#python-runner-for-developers) |
+| Review or export labels | [Dataset guide](labeling/README.md) |
+| Train and inspect validation results | [Colab workflow](training/README.md) |
+| Implement remaining recognition or capture work | [Vision implementation plan](PLAN.md) |
+| Implement remaining visualizer work | [Visualizer implementation plan](visualizer/PLAN.md) |
+
+Run the vision checks from the repository root with the project environment.
+
+```powershell
+& .\.venv\Scripts\python.exe -B -m unittest discover -s vision/tests -t . -v
+```
+
+HTTP tests start a local server and require loopback socket access. The suite exercises software behavior with generated inputs and fixtures. Physical camera accuracy requires the separate [recording acceptance check](PLAN.md#fresh-recording-acceptance).
+
 ## Repository layout
 
 - `images.py` and `recordings.py` handle media input. `pipelines/regions.py` locates the board and tray.
 - `board/` and `pipelines/` implement recognition. `labeling/` and `training/` handle review and model evaluation.
 - `visualizer/` contains the local server, HTTP routes, and browser UI. The [data directory](data/README.md) holds its inputs, saved settings, and outputs.
-- `tests/` contains the vision checks and reference fixtures.
+- `tests/` contains the vision checks and helpers that generate test inputs.
 
 ## Guides
 
 - [Visualizer walkthrough](visualizer/README.md) and [saved pipelines](pipelines/README.md)
 - [Numbered photos and CSV](labeling/README.md#board-photos-and-csv), [YOLO labels](labeling/ANNOTATION.md), [model files](data/models/README.md) and [training](training/README.md)
-- [Screenshot log and naming](data/images/README.md) and [2025 prototype review](tests/fixtures/championship-2025/PROTOTYPE_REPORT.md)
-- [Implementation plan and evaluation](PLAN.md)
+- [Screenshot log and naming](data/images/README.md)
+- [Implementation plan and evaluation](PLAN.md) and [visualizer implementation plan](visualizer/PLAN.md)

@@ -12,7 +12,7 @@ Build a companion for physical Catan that makes game nights more enjoyable. Star
 
 ## Develop in parallel
 
-Use the root [project plan](README.md) to coordinate work, decide when to integrate, and record decisions that affect multiple components. Keep `hardware/`, `vision/`, `backend/`, and `frontend/` runnable or verifiable on their own. Document each component's inputs, outputs, and local verification steps in its folder.
+Use the [project plan](docs/project-plan.md) to coordinate work, decide when to integrate, and record decisions that affect multiple components. Keep `hardware/`, `vision/`, `backend/`, and `frontend/` runnable or verifiable on their own. Document each component's inputs, outputs, and local verification steps in its folder.
 
 | Workstream | Owns | Independent starting point |
 | --- | --- | --- |

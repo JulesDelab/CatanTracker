@@ -179,5 +179,3 @@ def main(default_port=8765, initial_path=""):
         parser.exit(1, f"Error: {exc}\n")
     except (KeyError, TypeError, ValueError) as exc:
         parser.exit(1, f"Error: {exc}\n")
-
-

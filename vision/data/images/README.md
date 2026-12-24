@@ -28,4 +28,4 @@ Add the title, relative file path, source video title, and video timestamp to th
 
 ## 2025 final
 
-The three local JPEGs under `championship-2025/final/` are the original screenshots with updated names. The log records their SHA-256 hashes. The [prototype report](../../tests/fixtures/championship-2025/PROTOTYPE_REPORT.md) links the original calibration to the [reviewed labels](../../tests/fixtures/championship-2025/mid-review.json) for 01:16:23. Preserve unknown building types and check the grid orientation before using the historical IDs with a new Setup.
+The screenshot log records the paths, SHA-256 hashes and source timestamps for the three local JPEGs under `championship-2025/final/`.

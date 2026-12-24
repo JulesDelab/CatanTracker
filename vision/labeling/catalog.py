@@ -379,5 +379,3 @@ def status(db):
         "classes": dict(enumerate(CLASSES)),
         "network": "No download or installation commands are implemented. Models and footage must already be local."
     }
-
-

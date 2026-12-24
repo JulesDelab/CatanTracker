@@ -48,4 +48,4 @@ Run the full vision suite from the repository root after changing a reader, pipe
 & .\.venv\Scripts\python.exe -B -m unittest discover -s vision/tests -t . -v
 ```
 
-The [Setup utility](../board/layout/setup.py) supports [additional developer options](../PLAN.md#visualizer-gaps).
+Use `python -m vision.setup_board --help` to inspect the commands for building a number-template bank and checking a Setup image. [Number recognition plan](../PLAN.md#number-recognition-at-setup)

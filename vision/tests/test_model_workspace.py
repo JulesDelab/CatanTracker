@@ -39,53 +39,53 @@ class ModelWorkspaceTests(unittest.TestCase):
             self.db.execute("UPDATE frames SET review='approved' WHERE id=?", (frame_id,))
         return frame_id, path
 
-    def test_two_models_and_two_games_export_only_own_reviewed_revisions(self):
+    def test_yolo26n_export_keeps_reviews_separate_and_tracks_imports(self):
         train, sample = self.frame("a", (30, 20, 10))
         val, _ = self.frame("b", (50, 20, 10))
         suggestion, _ = self.frame("a", (60, 20, 10))
         source_hash = sha256(sample)
         early = save_review(self.db, train, "1 .5 .5 .1 .1", "A", model="yolo26n")
-        independent = save_review(self.db, train, "3 .5 .5 .3 .1", "B", model="yolo11n")
+        legacy_review = save_review(self.db, train, "3 .5 .5 .3 .1", "B")
         corrected = save_review(self.db, train, "2 .5 .5 .2 .2", "A", model="yolo26n")
         self.assertEqual(len(list((self.folder / "models" / "images").glob("*.png"))), 1)
         self.assertNotEqual(sample, image_path(self.db, selected_image(self.db, train)))
         sample.unlink()
         self.assertEqual(select_image(self.db, train)["sha256"], source_hash)
-        empty = save_review(self.db, val, "", "A", allow_empty=True, model="yolo26n")
-        single = export_model(self.db, "yolo11n", "single-game")
+        empty = save_review(self.db, val, "", "A", allow_empty=True)
+        single = export_model(self.db, "yolo26n", "single-game")
         self.assertEqual(single["frames"], 1)
-        imported = import_revision(self.db, val, "yolo11n", empty, "B")
+        imported = import_revision(self.db, val, "yolo26n", empty, "B")
         image = select_image(self.db, suggestion)
-        for model in ("yolo26n", "yolo11n"):
-            save_predictions(self.db, suggestion, model, dict(
-                image_sha256=image["sha256"], weights_sha256="b" * 64,
-                detections_xyxy_conf_class=[[1, 1, 3, 3, 0.87, 0]], class_names={0: "die"}))
+        save_predictions(self.db, suggestion, "yolo26n", dict(
+            image_sha256=image["sha256"], weights_sha256="b" * 64,
+            detections_xyxy_conf_class=[[1, 1, 3, 3, 0.87, 0]], class_names={0: "die"}))
 
-        for model, latest, label_class in (("yolo26n", corrected, "2"), ("yolo11n", independent, "3")):
-            report = export_model(self.db, model, "version-1")
-            dataset = Path(report["dataset"])
-            self.assertEqual(checked_dataset(dataset), dataset)
-            manifest_path = dataset
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            first, second = manifest["frames"]
-            self.assertEqual((first["id"], first["annotation_revision"], first["annotation_set"]), (train, latest, model))
-            self.assertEqual((first["path"], first["sha256"]), (str(sample), source_hash))
-            self.assertEqual((second["id"], second["reviewed_empty"]), (val, True))
-            self.assertEqual(second["source_revision"], empty if model == "yolo11n" else None)
-            label = dataset.parent / "labels" / "all" / f"{first['image_id']}.txt"
-            exported = label.read_text().split()
-            self.assertEqual(exported[0], label_class)
-            self.assertEqual(exported, label_path(self.db, train, model).read_text().split())
-            label.write_text("0 .5 .5 .1 .1\n")
-            with self.assertRaisesRegex(ValueError, "label changed"):
-                checked_dataset(dataset)
-            label.write_bytes(label_path(self.db, train, model).read_bytes())
-            manifest["frames"].append(first)
-            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Duplicate image"):
-                checked_dataset(dataset)
+        report = export_model(self.db, "yolo26n", "version-1")
+        dataset = Path(report["dataset"])
+        self.assertEqual(checked_dataset(dataset), dataset)
+        manifest = json.loads(dataset.read_text(encoding="utf-8"))
+        first, second = manifest["frames"]
+        self.assertEqual((first["id"], first["annotation_revision"], first["annotation_set"]),
+                         (train, corrected, "yolo26n"))
+        self.assertEqual((first["path"], first["sha256"]), (str(sample), source_hash))
+        self.assertEqual((second["id"], second["annotation_revision"], second["reviewed_empty"]),
+                         (val, imported, True))
+        self.assertEqual(second["source_revision"], empty)
+        label = dataset.parent / "labels" / "all" / f"{first['image_id']}.txt"
+        reviewed_label = label_path(self.db, train, "yolo26n")
+        self.assertEqual(label.read_text().split()[0], "2")
+        self.assertEqual(label.read_bytes(), reviewed_label.read_bytes())
+        label.write_text("0 .5 .5 .1 .1\n")
+        with self.assertRaisesRegex(ValueError, "label changed"):
+            checked_dataset(dataset)
+        label.write_bytes(reviewed_label.read_bytes())
+        manifest["frames"].append(first)
+        dataset.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate image"):
+            checked_dataset(dataset)
         self.assertEqual([row["id"] for row in revisions(self.db, train, "yolo26n")], [corrected, early])
-        self.assertEqual([row["id"] for row in revisions(self.db, val, "yolo11n")], [imported])
+        self.assertEqual([row["id"] for row in revisions(self.db, train, LEGACY_SET)], [legacy_review])
+        self.assertEqual([row["id"] for row in revisions(self.db, val, "yolo26n")], [imported])
 
     def test_interrupted_copy_and_review_retry_are_idempotent(self):
         frame_id, path = self.frame("a", (22, 33, 44))
@@ -151,7 +151,7 @@ class ModelWorkspaceTests(unittest.TestCase):
                 self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 7)
                 self.assertEqual([row["name"] for row in migrated.execute("PRAGMA table_info(game_groups)")], ["id"])
                 self.assertEqual(status(migrated)["images"], int(populate))
-                self.assertEqual(len(revisions(migrated, 42, "yolo11n")), 0)
+                self.assertEqual(len(revisions(migrated, 42, "yolo26n")), 0)
                 history = revisions(migrated, 42, LEGACY_SET)
                 if populate:
                     self.assertEqual(migrated.execute("SELECT group_id FROM sources WHERE id='legacy'").fetchone()[0], "game")

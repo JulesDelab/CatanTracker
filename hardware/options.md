@@ -41,7 +41,7 @@ For B, a Pi 5 4GB gives a path toward C, though it is more than a pure capture n
 
 ## Computing estimate
 
-These are engineering starting estimates, not benchmarks of this application; no detector or trained model exists yet.
+These are starting estimates. The vision prototype has board readers and an optional local detector, and sustained runtime for the combined board and dice pipeline still needs measurement.
 
 - The statistics/database/UI are expected to be modest. Camera decoding, full-board detail, recognition models and continuous recording dominate the compute/storage budget.
 - **External computer:** a reasonably recent four-core laptop/desktop with 8GB RAM is a candidate starting point for one camera and a lightweight pipeline. Actual CPU generation, video decoding and chosen models matter more than a core-count label alone. A dedicated GPU is not an initial prerequisite, but heavier models or several streams could justify acceleration.
