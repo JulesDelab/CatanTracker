@@ -30,3 +30,4 @@ Open [Images](http://127.0.0.1:8765/image) and upload a clear board photo taken 
 - [Vision plan](vision/PLAN.md) for reader evaluation, throw detection, and live capture.
 - [Visualizer plan](vision/visualizer/PLAN.md) for synchronized board playback and live camera inspection.
 - [Project plan](docs/project-plan.md) and [repository layout](docs/architecture.md) for the tabletop trial, dice-luck metric, and component responsibilities.
+- [Vision architecture decision records](docs/adr/README.md) for how vision represents board and dice observations.

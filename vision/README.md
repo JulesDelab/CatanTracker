@@ -57,3 +57,4 @@ HTTP tests start a local server and require loopback socket access. The suite ex
 - [Numbered photos and CSV](labeling/README.md#board-photos-and-csv), [YOLO labels](labeling/ANNOTATION.md), [model files](data/models/README.md) and [training](training/README.md)
 - [Screenshot log and naming](data/images/README.md)
 - [Implementation plan and evaluation](PLAN.md) and [visualizer implementation plan](visualizer/PLAN.md)
+- [Vision architecture decision records](../docs/adr/README.md)

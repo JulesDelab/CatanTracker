@@ -2,6 +2,8 @@
 
 This plan coordinates the four workstreams, their handoffs, and the first tabletop trial. See the [repository layout](architecture.md) and [workspace instructions](../AGENTS.md).
 
+The [vision architecture decision records](adr/README.md) describe how vision represents board and dice observations.
+
 ## Current status
 
 The local [vision visualizer](../vision/visualizer/README.md) supports photo sequences, sampled video replay, pipeline inspection, and portable dataset review and export. The [visualizer plan](../vision/visualizer/PLAN.md) tracks synchronized historical playback and live camera inspection as remaining work.

@@ -8,7 +8,6 @@ Build a companion for physical Catan that makes game nights more enjoyable. Star
 - Use a dice tray and allow time for alignment and calibration before play. Process the camera feed live once play begins. Capture and recognition continue without roll entry, turn buttons, routine confirmations, or an open frontend.
 - Each accepted gameplay throw starts one inferred turn. Label it as inferred and keep player identity unknown unless supported. Use rolls and pre-roll board state directly for dice-luck statistics.
 - Show live detection and turn status for debugging. Deliver the recap within a few minutes after the game, publish it and the timed board history as fixed results, and clear temporary evidence and diagnostic data. Use separate development recordings for repeatable vision evaluation.
-- Catanatron is out of scope for now. Keep tracker code and dependencies independent of `catanatron/`.
 
 ## Develop in parallel
 
